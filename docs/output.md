@@ -54,7 +54,8 @@ A qualified name is shown one way wherever it is named: in `ns:name@version` the
 around it is quiet. `prose::read` finds such names and what stands in backticks in a sentence.
 
 Rows have names over their columns where the values do not say what they are. The names are a row in the quiet
-colour, and there is none where there are no rows.
+colour, and there is none where there are no rows. In plain text such a table begins at column 0 where no row has a
+mark, so that a line can be found by its first word.
 
 A command shows no title that repeats what was typed.
 

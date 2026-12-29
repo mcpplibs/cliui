@@ -346,9 +346,11 @@ std::string draw(const Rows& block, const Room& room) {
 
     // Where each column stands, the same in every row: beside the one before it, or on a new line.
     struct Place { int line { 0 }, at { 0 }, width { 0 }; };
-    const int limit = room.width, text_at = text_column(room);
-    std::vector<Place> place(n);
     const bool symbols = block.symbols && !room.terminal;
+    // In plain text a table is for `grep '^name'` and `cut` as well: where no row has a mark there is nothing to stand beside.
+    const bool flush = !room.terminal && !named.empty() && !symbols && std::ranges::none_of(rows, [](const Row& row) { return row.mark != Mark::None || !row.heading.empty(); });
+    const int limit = room.width, text_at = flush ? 0 : text_column(room);
+    std::vector<Place> place(n);
     const int begin = symbols ? 4 : text_at, moved = text_at + block.hang;
     int line = 0, at = begin, first = begin;   // `first`: where the line being filled began
     for (std::size_t c = 0; c < n; ++c) {
@@ -372,7 +374,7 @@ std::string draw(const Rows& block, const Room& room) {
             out += mcpplibs::cliui::line(spaces_(text_at), {{row.heading, Role::Plain, true}}, room);
             continue;
         }
-        auto text = lead(row.mark, room);
+        auto text = flush ? Text{} : lead(row.mark, room);
         if (symbols && row.mark == Mark::None) text = {{std::string("  ") + glyph::package + " "}};
         int on = 0, column = prose::columns(text);
         bool wrote = false;

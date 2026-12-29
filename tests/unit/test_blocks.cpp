@@ -79,18 +79,20 @@ bool stands_alone(std::string_view row) {
     return from != row.npos && !row.substr(from).contains(' ');
 }
 
-// V121, V122: a narrow window moves words to other rows. It takes none away, and only a word with no
-// place to break is wider than the window.
-// The names of the columns stand over them, and are not there where there is no row.
+// The names of the columns stand over them, and are not there where there is no row. In a pipe a line is found by its first word.
 UTest Rows__AColumnHasItsName{"Rows.AColumnHasItsName", [] {
     ui::Rows runs{.columns = {{Overflow::Keep, true}, {Overflow::Keep}, {Overflow::Cut}}, .header = {"RUN", "STATE", "COMMAND"},
                   .rows = {{.cells = {{{"7"}}, {{"running"}}, {{"make"}}}}, {.cells = {{{"12"}}, {{"paused"}}, {{"make check"}}}}}};
-    expect(eq(ui::draw(runs, Room{}), std::string("   RUN  STATE    COMMAND\n     7  running  make\n    12  paused   make check\n"))) << ui::draw(runs, Room{});
+    expect(eq(ui::draw(runs, Room{}), std::string("RUN  STATE    COMMAND\n  7  running  make\n 12  paused   make check\n"))) << ui::draw(runs, Room{});
     expect(eq(ui::draw(runs, window(80)), std::string("    RUN  STATE    COMMAND\n      7  running  make\n     12  paused   make check\n"))) << ui::draw(runs, window(80));
+    runs.rows.front().mark = ui::Mark::Warn;
+    expect(ui::draw(runs, Room{}).starts_with("   RUN  STATE")) << "beside a mark there is room for it: " << ui::draw(runs, Room{});
     runs.rows = {};
     expect(ui::draw(runs, Room{}).empty());
 }};
 
+// V121, V122: a narrow window moves words to other rows. It takes none away, and only a word with no
+// place to break is wider than the window.
 UTest UiBlocks__AWindowMovesWordsAndTakesNone{"UiBlocks.AWindowMovesWordsAndTakesNone", [] {
     const auto wide = words(ui::draw(refusal(), window(120))), wide_panel = words(ui::draw(panel(), window(120)));
     for (const int width : kWidths) {
