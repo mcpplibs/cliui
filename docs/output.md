@@ -151,7 +151,7 @@ colour that cannot be read leaves only its slot unchanged, and the theme returne
 
 ## 7. Help
 
-A page holds, in this order: title and version, one line about it, usage, examples (a command and what it is
+A page holds, in this order: title and version, a line or more about it, usage, examples (a command and what it is
 for), groups of entries (a heading; per entry its syntax, a short tag, what it does), groups of options, and
 the commands to go on with. A part that is empty is not drawn. Every heading and sentence is the caller's.
 

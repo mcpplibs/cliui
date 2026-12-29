@@ -21,7 +21,7 @@ struct Group {
 
 struct Page {
     std::string title, version;
-    std::string about;                       // one line
+    std::string about;                       // one sentence, or a line for each
     std::string usage_heading;
     std::vector<std::string> usage;
     std::string examples_heading;
@@ -55,7 +55,8 @@ std::string draw(const Page& page, const Room& room) {
     };
     if (!page.title.empty())
         out += line(indent, {{page.title, Role::Plain, true}, {page.version.empty() ? "" : " " + page.version, Role::Muted}}, room);
-    if (!page.about.empty()) out += line(indent, prose::read(page.about), room);
+    if (!page.about.empty())
+        for (const auto part : std::views::split(page.about, '\n')) out += line(indent, prose::read(std::string_view(part)), room);
     if (!page.usage.empty()) {
         part(page.usage_heading);
         for (const auto& usage : page.usage) out += line(indent, {{usage, Role::Accent}}, room, 2);

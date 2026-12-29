@@ -75,7 +75,7 @@ help::Page category_zh() {
 // One command.
 help::Page command_en() {
     return {.title = "tool install",
-            .about = "Installs packages and makes them the ones in use.",
+            .about = "Installs packages and makes them the ones in use.\nWhat it writes can be taken back with `tool remove`.",
             .usage_heading = "Usage", .usage = {"tool install <name>... [OPTIONS]", "tool install --file <path>"},
             .examples_heading = "Examples",
             .examples = {{"tool install ninja", "the newest release"}, {"tool install ninja@1.12.1", "one version of it"}, {std::string(kLong), "for every environment"}},
@@ -188,6 +188,7 @@ UTest Help__TheCommandPageInPlainText{"Help.TheCommandPageInPlainText", [] {
     expect(eq(help::draw(command_en(), Room{}), std::string(
 R"(   tool install
    Installs packages and makes them the ones in use.
+   What it writes can be taken back with `tool remove`.
 
    Usage
    tool install <name>... [OPTIONS]
