@@ -50,9 +50,10 @@ struct Fields {
 // Rows of one shape. Where they do not fit, the columns that have a `rank` are left out first, the greatest before the
 // others: a list is to be looked over, a thing to a row, and what is left out is given where the one thing is shown.
 // A column without a rank that does not fit moves to a line of its own under the row, with those after it, in every row
-// alike. `Cut` is for a description that is given in full elsewhere; `Shorten` is cut too, but takes a line of its own
-// rather than be left out. `Reach` is for names before a description, where a few are much wider than the others: the
-// column has the width that takes the fewest rows, and what follows a wider name stands under it, in its own column.
+// alike; so does a `Wrap` one too narrow for a word that such a line holds. `Cut` is for a description that is given in
+// full elsewhere; `Shorten` is cut too, but takes a line of its own rather than be left out. `Reach` is for names before
+// a description, where a few are much wider than the others: the column has the width that takes the fewest rows, and
+// what follows a wider name stands under it, in its own column.
 enum class Overflow { Keep, Wrap, Cut, Shorten, Reach };
 struct Column {
     Overflow overflow { Overflow::Keep };
@@ -120,6 +121,9 @@ template<typename Block>
 void show(const Block& block, screen::Kind kind, screen::Stream stream = screen::Stream::Out) {
     screen::write(stream, kind, draw(block, screen::room(stream)));
 }
+
+// A question and what may be typed (`[y/N]`), the cursor left behind it.
+[[nodiscard]] std::string draw_question(std::string_view question, std::string_view answers, const Room& room);
 
 // A yes or no question with its default, on standard error: a question is not output. Nothing at the end of
 // input: nobody said anything, and it is not for the program to answer. Whether to ask at all is the
@@ -438,7 +442,7 @@ std::optional<Reach> reach_(std::span<const Row> rows, std::size_t column, std::
 
 std::string draw(const Rows& block, const Room& room) {
     const auto n = block.columns.size();
-    std::vector<int> natural(n, 0);
+    std::vector<int> natural(n, 0), word(n, 0);   // of each column, its widest cell and the widest word a line of its own holds
     // The names of the columns are a row of their own, and there where any other row is.
     std::vector<Row> named;
     if (!block.header.empty() && !block.rows.empty()) {
@@ -447,13 +451,18 @@ std::string draw(const Rows& block, const Room& room) {
     }
     const auto& rows = named.empty() ? block.rows : named;
     for (const auto& row : rows)
-        for (std::size_t c = 0; !row.across && c < n && c < row.cells.size(); ++c) natural[c] = std::max(natural[c], prose::columns(row.cells[c]));
+        for (std::size_t c = 0; !row.across && c < n && c < row.cells.size(); ++c) {
+            natural[c] = std::max(natural[c], prose::columns(row.cells[c]));
+            word[c] = std::max(word[c], prose::widest_word(row.cells[c], room.width - text_column(room) - block.hang));
+        }
 
     // What each column wants, and which are left out: those nobody has anything in, which a person need not be told, and then by rank.
     const auto least = [&](std::size_t c) {
         const auto& column = block.columns[c];
-        const int wants = column.least > 0 ? column.least : column.overflow == Overflow::Wrap ? kValue : kDescription;
-        return column.overflow == Overflow::Keep ? natural[c] : std::min(natural[c], wants);
+        if (column.overflow == Overflow::Keep) return natural[c];
+        const bool wraps = column.overflow == Overflow::Wrap;
+        const int wants = column.least > 0 ? column.least : wraps ? kValue : kDescription;
+        return std::min(natural[c], wraps ? std::max(wants, word[c]) : wants);
     };
     if (room.terminal && !named.empty())
         for (std::size_t c = 0; c < n; ++c)
@@ -499,11 +508,7 @@ std::string draw(const Rows& block, const Room& room) {
             place[c] = {line, at, left >= std::min(natural[c], kDescription) ? std::min(natural[c], left) : 0};
             continue;
         }
-        // A column of paths is not broken where a line of its own holds each of them.
-        const bool words = block.columns[c].overflow == Overflow::Wrap && left < natural[c] && natural[c] <= limit - begin - block.hang
-            && std::ranges::any_of(rows, [&](const Row& row) { return !row.across && c < row.cells.size() && prose::columns(row.cells[c]) > left; })
-            && std::ranges::none_of(rows, [&](const Row& row) { return !row.across && c < row.cells.size() && prose::plain(row.cells[c]).contains(' '); });
-        if (left < (words ? natural[c] : least(c)) && at > first) { ++line; at = first = begin + block.hang; }
+        if (left < least(c) && at > first) { ++line; at = first = begin + block.hang; }
         place[c] = {line, at, limit == 0 ? natural[c] : std::min(natural[c], limit - at)};
         at += place[c].width + block.gap;
     }
@@ -563,12 +568,15 @@ std::string draw(const Rows& block, const Room& room) {
     return out;
 }
 
+std::string draw_question(std::string_view question, std::string_view answers, const Room& room) {
+    auto rows = line(lead(Mark::Next, room), {{std::string(question)}, {" "}, {std::string(answers), Role::Muted, false, true}}, room);
+    rows.back() = ' ';
+    return rows;
+}
+
 std::optional<bool> confirm(std::string_view question, bool default_yes) {
     using screen::Stream;
-    const auto room = screen::room(Stream::Err);
-    const std::string choice = default_yes ? " [Y/n] " : " [y/N] ";
-    screen::ask(Stream::Err, theme::paint(lead(Mark::Next, room), room.palette)
-                                 + theme::paint(Text{{std::string(question)}, {choice, Role::Muted}}, room.palette));
+    screen::ask(Stream::Err, draw_question(question, default_yes ? "[Y/n]" : "[y/N]", screen::room(Stream::Err)));
     const auto said = screen::answer();
     if (!said) return std::nullopt;
     if (said->empty()) return default_yes;

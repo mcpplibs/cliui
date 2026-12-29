@@ -95,9 +95,9 @@ std::optional<std::size_t> by_number_(const Choice& choice) {
     for (std::size_t i = 0; i < choice.options.size(); ++i)
         rows.rows.push_back({.cells = {{{std::to_string(i + 1), Role::Muted}}, {{choice.options[i].name}}, {{choice.options[i].text, Role::Muted}}}});
     screen::write(Stream::Err, screen::Kind::Rows, draw(rows, room));
-    const Text question{{choice.question}, {std::format(" [1-{}] ({}) ", choice.options.size(), choice.at + 1), Role::Muted}};
+    const auto question = draw_question(choice.question, std::format("[1-{}] ({})", choice.options.size(), choice.at + 1), room);
     for (;;) {
-        screen::ask(Stream::Err, theme::paint(lead(Mark::Next, room), room.palette) + theme::paint(question, room.palette));
+        screen::ask(Stream::Err, question);
         const auto said = screen::answer();
         if (!said) return std::nullopt;
         if (const auto chosen = named_(choice, *said)) return chosen;

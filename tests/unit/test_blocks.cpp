@@ -370,3 +370,24 @@ UTest Rows__AColumnOfPathsIsNotBroken{"Rows.AColumnOfPathsIsNotBroken", [] {
               std::vector<std::string>{"    default  3 packages", "    /home/user/.tool/subos/default", "    work     0 packages", "    /home/user/.tool/subos/work"}));
     expect(eq(lines(ui::draw(rows, window(60))).size(), 2u));
 }};
+
+UTest Question__IsBrokenBetweenWords{"Question.IsBrokenBetweenWords", [] {
+    constexpr auto question = "Remove xim:fx@40.0.2 from SubOS default?";
+    expect(eq(ui::draw_question(question, "[y/N]", window(80)), std::string(" ⠕  Remove xim:fx@40.0.2 from SubOS default? [y/N] ")));
+    expect(eq(ui::draw_question(question, "[y/N]", window(40)), std::string(" ⠕  Remove xim:fx@40.0.2 from SubOS\n    default? [y/N] ")));
+}};
+
+// A name wider than its column ran past the window where another row of the column had a space in it.
+UTest Rows__AWordIsWholeWhereALineOfItsOwnHoldsIt{"Rows.AWordIsWholeWhereALineOfItsOwnHoldsIt", [] {
+    const Rows rows{.columns = {{}, {.right = true, .rank = 1}, {Overflow::Wrap}},
+                    .rows = {{.cells = {{{"262d3f7a7417a1b2"}}, {{"140.2 KiB"}}, {{"compat.pocketfft@2026.12.01+r1"}}}},
+                             {.cells = {{{"358a30cdfb0e387a"}}, {{"1.1 MiB"}}, {{"std for gcc 16.1.0"}}}}}};
+    const std::vector<std::string> beside{"    262d3f7a7417a1b2  compat.pocketfft@2026.12.01+r1", "    358a30cdfb0e387a  std for gcc 16.1.0"};
+    const std::vector<std::string> under{"    262d3f7a7417a1b2  140.2 KiB", "    compat.pocketfft@2026.12.01+r1",
+                                         "    358a30cdfb0e387a    1.1 MiB", "    std for gcc 16.1.0"};
+    expect(eq(lines(ui::draw(rows, window(60))), beside)) << "the column that may be left out gives its place";
+    auto kept = rows;
+    kept.columns[1].rank = 0;
+    expect(eq(lines(ui::draw(kept, window(60))), under));
+    expect(eq(lines(ui::draw(kept, window(100))).size(), 2uz));
+}};
