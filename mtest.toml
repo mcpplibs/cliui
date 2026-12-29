@@ -1,0 +1,7 @@
+# How the tests are run (mcpplibs.mtest): the C++ programs `mcpp test` builds from tests/.
+[project]
+store = ".mtest"
+jobs  = 0
+
+[host]
+kind = "mcpp"
