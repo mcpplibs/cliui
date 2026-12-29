@@ -169,8 +169,14 @@ void put_(Stream stream, std::string_view text) {
 
 bool person_(const State& s, Stream stream) { return stream == Stream::Out ? s.setup.readers.out : s.setup.readers.err; }
 
-// Under the lock.
+// The setup is read under a lock of its own: a region's `draw` runs under the output's and may ask for a room.
+std::mutex& settings_() {
+    static std::mutex mutex;
+    return mutex;
+}
+
 Room room_(const State& s, Stream stream) {
+    std::lock_guard guard(settings_());
     const auto& setup = s.setup;
     Room r;
     r.terminal = person_(s, stream);
@@ -300,6 +306,7 @@ void wrote_elsewhere() { elsewhere_().fetch_add(1); }
 void set_up(Setup setup) {
     std::lock_guard guard(output_mutex());
     auto& s = state_();
+    std::lock_guard settings(settings_());
     s.read = setup.read ? std::make_shared<std::function<std::optional<std::string>()>>(std::move(setup.read)) : nullptr;
     s.setup = std::move(setup);
 }
@@ -360,10 +367,7 @@ Setup detect(const mode::Declaration& declaration, const mode::Environment& envi
     return setup;
 }
 
-Room room(Stream stream) {
-    std::lock_guard guard(output_mutex());
-    return room_(state_(), stream);
-}
+Room room(Stream stream) { return room_(state_(), stream); }
 
 // The cursor stands below the last row before and after. It goes to the first row and down from there, so
 // that only the rows that differ are written; a row is erased as it is written, from its first column,

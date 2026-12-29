@@ -125,6 +125,14 @@ UTest Screen__ARegionThatDoesNotChangeIsNotWritten{"Screen.ARegionThatDoesNotCha
     screen::release();
 }};
 
+UTest Screen__ARegionMayAskForARoom{"Screen.ARegionMayAskForARoom", [] {
+    begin(kPerson);
+    screen::live([](const screen::Room&, std::uint64_t) { return std::format("err is {} wide\n", screen::room(Stream::Err).width); },
+                 std::chrono::milliseconds(0));
+    expect(eventually([] { return out().contains("err is 80 wide"); })) << out();
+    screen::release();
+}};
+
 // What another writer put on the terminal is under the cursor: the region is not erased over it.
 UTest Screen__AfterAnotherWriterTheRegionIsDrawnBelow{"Screen.AfterAnotherWriterTheRegionIsDrawnBelow", [] {
     begin(kPerson);

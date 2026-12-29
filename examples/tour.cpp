@@ -97,7 +97,7 @@ int main(int argc, char** argv) {
 
     blocks();
     for (const auto& page : {overview(), category(), command()})
-        screen::write(screen::Stream::Out, screen::Kind::Message, help::draw(page, screen::room()));
+        show(page, screen::Kind::Message);
     run();
     screen::release();
 }
