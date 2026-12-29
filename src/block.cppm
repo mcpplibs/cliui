@@ -47,15 +47,18 @@ struct Fields {
     std::vector<std::vector<Field>> groups;  // a blank line between two
 };
 
-// Rows of one shape. A column that does not fit moves to a line of its own under the row, with those
-// after it, in every row alike. `Cut` is for a description that is given in full elsewhere; `Shorten` is cut
-// too, but takes a line of its own rather than be left out. `Reach` is for names before a description, where
-// a few are much wider than the others: the column has the width that takes the fewest rows, and what follows
-// a wider name stands under it, in its own column.
+// Rows of one shape. Where they do not fit, the columns that have a `rank` are left out first, the greatest before the
+// others: a list is to be looked over, a thing to a row, and what is left out is given where the one thing is shown.
+// A column without a rank that does not fit moves to a line of its own under the row, with those after it, in every row
+// alike. `Cut` is for a description that is given in full elsewhere; `Shorten` is cut too, but takes a line of its own
+// rather than be left out. `Reach` is for names before a description, where a few are much wider than the others: the
+// column has the width that takes the fewest rows, and what follows a wider name stands under it, in its own column.
 enum class Overflow { Keep, Wrap, Cut, Shorten, Reach };
 struct Column {
     Overflow overflow { Overflow::Keep };
     bool right { false };
+    int rank { 0 };                          // 0: never left out
+    int least { 0 };                         // the columns a `Wrap`, `Cut` or `Shorten` one wants; 0: as its kind has it
 };
 struct Row {
     std::vector<Text> cells;
@@ -93,8 +96,9 @@ struct Message {
 [[nodiscard]] std::string draw(const Rows& block, const Room& room);
 [[nodiscard]] std::string draw(const Message& block, const Room& room);
 
-// Commands in one column (`Overflow::Reach`) and their purposes in another, or each purpose under its command
-// where a row has no room for both. A command is never broken. `Mark::Next` puts its icon before each.
+// Commands in one column (`Overflow::Reach`) and their purposes in another, where a long one goes on beneath itself; or
+// each purpose under its command, where the window has no room for a second column. A command is never broken.
+// `Mark::Next` puts its icon before each.
 [[nodiscard]] std::string draw(std::span<const Command> commands, const Room& room, Mark mark = Mark::Next);
 
 // The icon of `mark` with what brings the text to its column; spaces for none.
@@ -426,6 +430,28 @@ std::string draw(const Rows& block, const Room& room) {
     for (const auto& row : rows)
         for (std::size_t c = 0; !row.across && c < n && c < row.cells.size(); ++c) natural[c] = std::max(natural[c], prose::columns(row.cells[c]));
 
+    // What each column wants, and which are left out: those nobody has anything in, which a person need not be told, and then by rank.
+    const auto least = [&](std::size_t c) {
+        const auto& column = block.columns[c];
+        const int wants = column.least > 0 ? column.least : column.overflow == Overflow::Wrap ? kValue : kDescription;
+        return column.overflow == Overflow::Keep ? natural[c] : std::min(natural[c], wants);
+    };
+    if (room.terminal && !named.empty())
+        for (std::size_t c = 0; c < n; ++c)
+            if (std::ranges::all_of(block.rows, [c](const Row& row) { return row.across || c >= row.cells.size() || prose::columns(row.cells[c]) == 0; })) natural[c] = 0;
+    if (room.width > 0)
+        for (;;) {
+            int wanted = text_column(room) - block.gap;
+            std::optional<std::size_t> last;
+            for (std::size_t c = 0; c < n; ++c) {
+                if (natural[c] == 0) continue;
+                wanted += least(c) + block.gap;
+                if (block.columns[c].rank > 0 && (!last || block.columns[c].rank >= block.columns[*last].rank)) last = c;
+            }
+            if (wanted <= room.width || !last) break;
+            natural[*last] = 0;
+        }
+
     // Where each column stands, the same in every row: beside the one before it, or on a new line.
     struct Place { int line { 0 }, at { 0 }, width { 0 }; };
     const bool signs = !block.sign.empty() && !room.terminal;
@@ -458,9 +484,7 @@ std::string draw(const Rows& block, const Room& room) {
         const bool words = block.columns[c].overflow == Overflow::Wrap && left < natural[c] && natural[c] <= limit - begin - block.hang
             && std::ranges::any_of(rows, [&](const Row& row) { return !row.across && c < row.cells.size() && prose::columns(row.cells[c]) > left; })
             && std::ranges::none_of(rows, [&](const Row& row) { return !row.across && c < row.cells.size() && prose::plain(row.cells[c]).contains(' '); });
-        const int least = block.columns[c].overflow == Overflow::Wrap && !words ? std::min(natural[c], kValue)
-                        : block.columns[c].overflow == Overflow::Shorten ? std::min(natural[c], kDescription) : natural[c];
-        if (left < least && at > first) { ++line; at = first = begin + block.hang; }
+        if (left < (words ? natural[c] : least(c)) && at > first) { ++line; at = first = begin + block.hang; }
         place[c] = {line, at, limit == 0 ? natural[c] : std::min(natural[c], limit - at)};
         at += place[c].width + block.gap;
     }

@@ -35,15 +35,17 @@ int main() {
 | `help` | a help page as data: an overview, a category, a command |
 | `progress` | a row for each item and one for all, or one line when an item starts and ends |
 
-`import mcpplibs.cliui;` has them all. Two features add a module each:
+`import mcpplibs.cliui;` has them all. Three features add a module each:
 
 | Feature | Module | What it has |
 |---|---|---|
 | `theme-json` | `mcpplibs.cliui.theme.json` | a theme read from a JSON document |
 | `cmdline` | `mcpplibs.cliui.help.cmdline` | the help pages of a program declared with [mcpplibs.cmdline](https://github.com/mcpplibs/cmdline) |
+| `testing` | `mcpplibs.cliui.testing` | a terminal for tests, which says what no person should be shown and gives the picture as SVG |
 
 What a program states once, in `screen::Setup`: who reads each stream, the colours and the background, the icons, a
 width, and, for a test or a program with a writer of its own, where text goes and where keys and answers come from.
+The library has no words of its own: headings, sentences and labels are the caller's.
 
 ## Build and test
 
