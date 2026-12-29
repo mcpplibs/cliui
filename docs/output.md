@@ -44,10 +44,10 @@ The text of a block has no leading space and no symbol of its own. The mark give
 | `Choice` | a question, options with a name and a remark, the one the cursor is on | one of several |
 
 The first column of a row is empty, an icon stands in the next two, and text begins at column 4, in every block
-and with every icon set. In plain text it begins at column 3. A row that continues begins under the text it
-continues. What qualifies a value (where it is from, what it was before) stands after it in the quiet colour,
-and whole on the next row where this one does not hold both. Commands that follow stand in one column and their
-purposes in another.
+and with every icon set. In plain text it begins at column 3, and a heading, which has no strong letters there, at
+column 0. A row that continues begins under the text it continues. What qualifies a value (where it is from, what
+it was before) stands after it in the quiet colour, and whole on the next row where this one does not hold both.
+Commands that follow stand in one column and their purposes in another.
 
 A fact there are many of is a list: one row of it that counts the rest, or all of it in columns.
 

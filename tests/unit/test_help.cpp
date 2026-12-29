@@ -186,28 +186,28 @@ UTest Help__PlainTextBreaksNothing{"Help.PlainTextBreaksNothing", [] {
 
 UTest Help__TheCommandPageInPlainText{"Help.TheCommandPageInPlainText", [] {
     expect(eq(help::draw(command_en(), Room{}), std::string(
-R"(   tool install
+R"(tool install
    Installs packages and makes them the ones in use.
    What it writes can be taken back with `tool remove`.
 
-   Usage
+Usage
    tool install <name>... [OPTIONS]
    tool install --file <path>
 
-   Examples
+Examples
    tool install ninja                                                      the newest release
    tool install ninja@1.12.1                                               one version of it
    tool install example:a-package-with-a-long-name@2026.12.29.1 --global   for every environment
 
-   Arguments
+Arguments
    <name>                      a package, as `ns:name@version`; the namespace and the version may be left out
 
-   Options
+Options
    -g, --global        writes  for every environment, not only the one in use
        --file <path>           read the names from a file, one on each line
    -y, --yes                   do not ask before anything is written
 
-   Network
+Network
        --mirror <url>          take archives from here first
        --offline               use what is here already
 
@@ -220,7 +220,7 @@ UTest Help__HeadingsStandBesideTheirEntries{"Help.HeadingsStandBesideTheirEntrie
     auto page = beside(overview_en());
     page.usage = {}, page.examples = {}, page.next = {}, page.options = {};
     expect(eq(help::draw(page, Room{}), std::string(
-R"(   tool 1.0
+R"(tool 1.0
    Installs packages and keeps the environments they are used in.
 
    Packages      install <name>...  writes   install packages and use them

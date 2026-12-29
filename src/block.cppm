@@ -95,6 +95,9 @@ struct Message {
 // The icon of `mark` with what brings the text to its column; spaces for none.
 [[nodiscard]] Text lead(Mark mark, const Room& room);
 
+// A name over what follows it. In plain text, which has no strong letters, it begins at column 0.
+[[nodiscard]] std::string heading(Text text, const Room& room);
+
 // One line of text behind `lead`, its continuation at the text column (`hang` columns further in).
 [[nodiscard]] std::string line(Text lead, const Text& text, const Room& room, int hang = 0);
 
@@ -254,6 +257,11 @@ Text lead(Mark mark, const Room& room) {
     return out;
 }
 
+std::string heading(Text text, const Room& room) {
+    for (auto& span : text) span.strong = span.strong || span.role == Role::Plain;
+    return hung_(room.terminal ? lead(Mark::None, room) : Text{}, text, room.terminal ? text_column(room) : 0, room);
+}
+
 std::string line(Text lead, const Text& text, const Room& room, int hang) { return hung_(std::move(lead), text, text_column(room) + hang, room); }
 
 std::string draw_lines(Mark mark, std::string_view text, const Room& room, Role role) {
@@ -275,7 +283,7 @@ std::string draw(const Result& block, const Room& room) {
 std::string draw(const Fields& block, const Room& room) {
     const auto indent = lead(Mark::None, room);
     std::string out;
-    if (!block.title.empty()) out += line(indent, block.title, room);
+    if (!block.title.empty()) out += heading(block.title, room);
     if (!block.about.empty()) out += (out.empty() ? "" : "\n") + line(indent, block.about, room);
     int labels = 0;
     for (const auto& group : block.groups) labels = std::max(labels, labels_(group));
@@ -372,7 +380,7 @@ std::string draw(const Rows& block, const Room& room) {
     for (const auto& row : rows) {
         if (!row.heading.empty()) {
             if (!out.empty()) out += '\n';
-            out += mcpplibs::cliui::line(spaces_(text_at), {{row.heading, Role::Plain, true}}, room);
+            out += heading({{row.heading}}, room);
             continue;
         }
         auto text = flush ? Text{} : lead(row.mark, room);
