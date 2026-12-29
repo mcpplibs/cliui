@@ -314,3 +314,11 @@ UTest Fields__AShortListIsOneRow{"Fields.AShortListIsOneRow", [] {
     const ui::Fields fields{.groups = {{{.label = "systems", .list = {{{"linux"}}, {{"macosx"}}, {{"windows"}}}}}}};
     expect(eq(ui::draw(fields, window(60)), std::string("    systems   linux  macosx  windows\n")));
 }};
+
+UTest Fields__APathStandsWholeUnderItsLabel{"Fields.APathStandsWholeUnderItsLabel", [] {
+    const ui::Fields fields{.groups = {{{"active subos", {{"default"}}}, {"bin", {{"/home/user/.tool/subos/default/bin"}}}}}};
+    expect(eq(ui::draw(fields, window(60)), std::string("    active subos   default\n    bin            /home/user/.tool/subos/default/bin\n")));
+    expect(eq(ui::draw(fields, window(48)), std::string("    active subos   default\n    bin\n      /home/user/.tool/subos/default/bin\n")));
+    // Where no row holds it, it is broken after a `/`, beside its label.
+    expect(ui::draw(fields, window(36)).contains("    bin"));
+}};
