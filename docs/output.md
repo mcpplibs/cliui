@@ -68,9 +68,12 @@ after a `/` of a path that is wider than a row. A qualified name, a command and 
 never broken or shortened, even where they are wider than the window: they are copied from the screen. A word
 that has no place to break stays whole.
 
-**Overflow.** A column of `Rows` that does not fit moves to a line of its own, in every row alike. The value of
-a `Field` that does not fit beside its label stands under it. A column that is `Cut` or `Shorten` is shortened,
-which `…` says. The window's width is the only limit a row has; a window under 24 columns is drawn as 24.
+**Overflow.** A list has one row for each thing. Where its columns do not fit, those that have a `rank` are left out, the
+greatest first, until what stays has the columns it wants (`least`); a column in which no row has anything is left out as
+well. What is left out is given where the one thing is shown, and in the plain text, which always has every column. A column
+without a rank that does not fit moves to a line of its own, in every row alike. The value of a `Field` that does not fit
+beside its label stands under it. A column that is `Cut` or `Shorten` is shortened, which `…` says. The window's width is the
+only limit a row has; a window under 24 columns is drawn as 24.
 
 **Colour.** Each role has one meaning. A verdict colours its icon and not its sentence. Nothing is said by
 colour alone.
@@ -158,7 +161,29 @@ the commands to go on with. A part that is empty is not drawn. Every heading and
 
 One shape serves every depth of a tree: an overview of the categories with a few entries each, one category
 whole, one command. An overview that is to fit a window has its headings beside the entries (`beside`), where they
-take no row of their own.
+take no row of their own, as long as the window leaves the descriptions 36 columns.
 
 The descriptions of a page stand in one column. In a narrow window they move under their syntax, set in by two
 columns. In plain text each entry is one line.
+
+## 8. What a test looks at
+
+The feature `testing` (module `mcpplibs.cliui.testing`) holds a terminal: it reads the bytes a program wrote in a window of
+some size and has the rows that stand there then, however they were drawn, erased and drawn again.
+
+| | |
+|---|---|
+| `Terminal::text` | the rows as text, for a test to compare |
+| `Terminal::faults` | what no person should be shown: a row the terminal had to break, a cursor that stays hidden, a sequence that is not read |
+| `svg` | the picture, with a mark at each row that was too wide |
+| `room`, `shown` | the room of a window of so many columns, and what stands there once a block is drawn in it |
+
+It runs no program: whoever has a terminal to give one passes on what was written. A command is looked at in windows of
+several widths, since what is right at 120 columns may be broken at 80. The picture is text, so it needs no font and no
+graphics library, and a browser shows it.
+
+```cpp
+import mcpplibs.cliui.testing;
+auto seen = testing::shown(draw(rows, testing::room(60)), 60);
+expect(seen.faults().empty()) << testing::line_of(seen.faults());
+```

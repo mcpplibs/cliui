@@ -46,13 +46,17 @@ struct Fields {
     std::vector<std::vector<Field>> groups;  // a blank line between two
 };
 
-// Rows of one shape. A column that does not fit moves to a line of its own under the row, with those
-// after it, in every row alike. `Cut` is for a description that is given in full elsewhere; `Shorten` is cut
-// too, but takes a line of its own rather than be left out.
+// Rows of one shape. Where they do not fit, the columns that have a `rank` are left out first, the greatest before the
+// others: a list is to be looked over, a thing to a row, and what is left out is given where the one thing is shown.
+// A column without a rank that does not fit moves to a line of its own under the row, with those after it, in every row
+// alike. `Cut` is for a description that is given in full elsewhere; `Shorten` is cut too, but takes a line of its own
+// rather than be left out.
 enum class Overflow { Keep, Wrap, Cut, Shorten };
 struct Column {
     Overflow overflow { Overflow::Keep };
     bool right { false };
+    int rank { 0 };                          // 0: never left out
+    int least { 0 };                         // the columns a `Wrap`, `Cut` or `Shorten` one wants; 0: as its kind has it
 };
 struct Row {
     std::vector<Text> cells;
@@ -344,6 +348,28 @@ std::string draw(const Rows& block, const Room& room) {
     for (const auto& row : rows)
         for (std::size_t c = 0; c < n && c < row.cells.size(); ++c) natural[c] = std::max(natural[c], prose::columns(row.cells[c]));
 
+    // What each column wants, and which are left out: those nobody has anything in, which a person need not be told, and then by rank.
+    const auto least = [&](std::size_t c) {
+        const auto& column = block.columns[c];
+        const int wants = column.least > 0 ? column.least : column.overflow == Overflow::Wrap ? kValue : kDescription;
+        return column.overflow == Overflow::Keep ? natural[c] : std::min(natural[c], wants);
+    };
+    if (room.terminal && !named.empty())
+        for (std::size_t c = 0; c < n; ++c)
+            if (std::ranges::all_of(block.rows, [c](const Row& row) { return c >= row.cells.size() || prose::columns(row.cells[c]) == 0; })) natural[c] = 0;
+    if (room.width > 0)
+        for (;;) {
+            int wanted = text_column(room) - kGap;
+            std::optional<std::size_t> last;
+            for (std::size_t c = 0; c < n; ++c) {
+                if (natural[c] == 0) continue;
+                wanted += least(c) + kGap;
+                if (block.columns[c].rank > 0 && (!last || block.columns[c].rank >= block.columns[*last].rank)) last = c;
+            }
+            if (wanted <= room.width || !last) break;
+            natural[*last] = 0;
+        }
+
     // Where each column stands, the same in every row: beside the one before it, or on a new line.
     struct Place { int line { 0 }, at { 0 }, width { 0 }; };
     const bool symbols = block.symbols && !room.terminal;
@@ -360,9 +386,7 @@ std::string draw(const Rows& block, const Room& room) {
             place[c] = {line, at, left >= std::min(natural[c], kDescription) ? std::min(natural[c], left) : 0};
             continue;
         }
-        const int least = block.columns[c].overflow == Overflow::Wrap ? std::min(natural[c], kValue)
-                        : block.columns[c].overflow == Overflow::Shorten ? std::min(natural[c], kDescription) : natural[c];
-        if (left < least && at > first) { ++line; at = first = begin + block.hang; }
+        if (left < least(c) && at > first) { ++line; at = first = begin + block.hang; }
         place[c] = {line, at, limit == 0 ? natural[c] : std::min(natural[c], limit - at)};
         at += place[c].width + kGap;
     }
