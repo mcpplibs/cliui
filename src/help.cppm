@@ -27,6 +27,7 @@ struct Page {
     std::string examples_heading;
     std::vector<Command> examples;
     std::vector<Group> groups;               // of commands or arguments
+    bool beside { false };                   // their headings stand beside them: for a page that is to fit a window
     std::vector<Group> options;              // of options: long names stand under each other
     std::vector<Command> next;               // where to go from here
 };
@@ -63,14 +64,16 @@ std::string draw(const Page& page, const Room& room) {
         part(page.examples_heading);
         out += cliui::draw(std::span<const Command>(page.examples), room, Mark::None);
     }
-    // One table for the page, so that the descriptions of every group stand under each other.
-    Rows table{.columns = {{Overflow::Keep}, {Overflow::Keep}, {Overflow::Wrap}}, .hang = 2};
+    // One table for the page, so that the descriptions of every group stand under each other. The first
+    // column is that of the headings beside their entries, and takes no room where there are none.
+    Rows table{.columns = {{Overflow::Keep}, {Overflow::Keep}, {Overflow::Keep}, {Overflow::Wrap}}, .hang = 2};
     const auto add = [&](const Group& group, std::string_view set_in) {
         if (group.entries.empty()) return;
-        if (!group.heading.empty()) table.rows.push_back({.heading = group.heading});
+        if (!page.beside && !group.heading.empty()) table.rows.push_back({.heading = group.heading});
+        auto beside = page.beside ? group.heading : std::string();
         for (const auto& e : group.entries) {
             const auto syntax = !set_in.empty() && e.syntax.starts_with("--") ? std::string(set_in) + e.syntax : e.syntax;
-            table.rows.push_back({.cells = {{{syntax, Role::Accent}}, {{e.tag, Role::Muted}}, prose::read(e.text)}});
+            table.rows.push_back({.cells = {{{std::exchange(beside, {}), Role::Plain, true}}, {{syntax, Role::Accent}}, {{e.tag, Role::Muted}}, prose::read(e.text)}});
         }
     };
     for (const auto& group : page.groups) add(group, {});

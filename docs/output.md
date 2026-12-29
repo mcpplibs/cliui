@@ -53,6 +53,9 @@ A fact there are many of is a list: one row of it that counts the rest, or all o
 A qualified name is shown one way wherever it is named: in `ns:name@version` the name stands out and what is
 around it is quiet. `prose::read` finds such names and what stands in backticks in a sentence.
 
+Rows have names over their columns where the values do not say what they are. The names are a row in the quiet
+colour, and there is none where there are no rows.
+
 A command shows no title that repeats what was typed.
 
 ## 4. Text and icons
@@ -153,7 +156,8 @@ for), groups of entries (a heading; per entry its syntax, a short tag, what it d
 the commands to go on with. A part that is empty is not drawn. Every heading and sentence is the caller's.
 
 One shape serves every depth of a tree: an overview of the categories with a few entries each, one category
-whole, one command.
+whole, one command. An overview that is to fit a window has its headings beside the entries (`beside`), where they
+take no row of their own.
 
 The descriptions of a page stand in one column. In a narrow window they move under their syntax, set in by two
 columns. In plain text each entry is one line.

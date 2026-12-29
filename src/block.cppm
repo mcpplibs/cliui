@@ -61,6 +61,7 @@ struct Row {
 };
 struct Rows {
     std::vector<Column> columns;
+    std::vector<std::string> header {};      // what each column has, where the values do not say it themselves
     std::vector<Row> rows;
     bool symbols { false };                  // in plain text every row starts with the package symbol
     int hang { 0 };                          // how far a column that moved to a line of its own is set in
@@ -333,7 +334,14 @@ std::string draw(const Message& block, const Room& room) {
 std::string draw(const Rows& block, const Room& room) {
     const auto n = block.columns.size();
     std::vector<int> natural(n, 0);
-    for (const auto& row : block.rows)
+    // The names of the columns are a row of their own, and there where any other row is.
+    std::vector<Row> named;
+    if (!block.header.empty() && !block.rows.empty()) {
+        named.push_back({.cells = block.header | std::views::transform([](const auto& name) { return Text{{name, Role::Muted}}; }) | std::ranges::to<std::vector>()});
+        named.append_range(block.rows);
+    }
+    const auto& rows = named.empty() ? block.rows : named;
+    for (const auto& row : rows)
         for (std::size_t c = 0; c < n && c < row.cells.size(); ++c) natural[c] = std::max(natural[c], prose::columns(row.cells[c]));
 
     // Where each column stands, the same in every row: beside the one before it, or on a new line.
@@ -358,7 +366,7 @@ std::string draw(const Rows& block, const Room& room) {
     }
 
     std::string out;
-    for (const auto& row : block.rows) {
+    for (const auto& row : rows) {
         if (!row.heading.empty()) {
             if (!out.empty()) out += '\n';
             out += mcpplibs::cliui::line(spaces_(text_at), {{row.heading, Role::Plain, true}}, room);
@@ -383,11 +391,11 @@ std::string draw(const Rows& block, const Room& room) {
                 text.push_back({prose::elide(cell.text, p.width), cell.role, cell.strong});
                 column += std::min(width, p.width);
             } else {
-                auto rows = prose::wrap(row.cells[c], std::max(p.width, 1), std::max(p.width, 1));
-                for (std::size_t i = 0; i < rows.size(); ++i) {
+                auto parts = prose::wrap(row.cells[c], std::max(p.width, 1), std::max(p.width, 1));
+                for (std::size_t i = 0; i < parts.size(); ++i) {
                     if (i > 0) { wrote = true; end(); text = spaces_(p.at); column = p.at; }
-                    column += prose::columns(rows[i]);
-                    text.append_range(rows[i]);
+                    column += prose::columns(parts[i]);
+                    text.append_range(parts[i]);
                 }
             }
             wrote = true;

@@ -101,8 +101,12 @@ help::Page command_zh() {
             .next = {{"tool info <name>", "查看将要安装的内容"}}};
 }
 
+// The same with the headings beside their entries.
+help::Page beside(help::Page page) { return page.beside = true, page; }
+
 std::vector<std::pair<std::string_view, help::Page>> pages() {
     return {{"overview en", overview_en()}, {"overview zh", overview_zh()}, {"category en", category_en()},
+            {"overview beside en", beside(overview_en())}, {"overview beside zh", beside(overview_zh())},
             {"category zh", category_zh()}, {"command en", command_en()}, {"command zh", command_zh()}};
 }
 
@@ -208,6 +212,23 @@ R"(   tool install
 
 ▸  tool info <name>   what would be installed
 )")));
+}};
+
+// A heading beside its entries takes no row of its own, and no blank one before it.
+UTest Help__HeadingsStandBesideTheirEntries{"Help.HeadingsStandBesideTheirEntries", [] {
+    auto page = beside(overview_en());
+    page.usage = {}, page.examples = {}, page.next = {}, page.options = {};
+    expect(eq(help::draw(page, Room{}), std::string(
+R"(   tool 1.0
+   Installs packages and keeps the environments they are used in.
+
+   Packages      install <name>...  writes   install packages and use them
+                 search <word>      reads    find packages by name or description
+   Environments  env new <name>     writes   make an environment of its own, apart from the others
+                 env list           reads    the environments there are
+   Itself        self update        network  replace this program with its newest release
+)")));
+    expect(lt(lines(help::draw(beside(overview_zh()), window(120))).size(), lines(help::draw(overview_zh(), window(120))).size()));
 }};
 
 // The descriptions of a page stand in one column; where they move to rows of their own, they are set in.
