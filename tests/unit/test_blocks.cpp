@@ -322,3 +322,11 @@ UTest Fields__APathStandsWholeUnderItsLabel{"Fields.APathStandsWholeUnderItsLabe
     // Where no row holds it, it is broken after a `/`, beside its label.
     expect(ui::draw(fields, window(36)).contains("    bin"));
 }};
+
+UTest Lines__WhatDoesNotFitGoesOnUnderItsLine{"Lines.WhatDoesNotFitGoesOnUnderItsLine", [] {
+    expect(eq(lines(ui::draw_lines(Mark::None, "  source: pinned by the manifest, which every member of the workspace reads", window(40))),
+              std::vector<std::string>{"      source: pinned by the manifest,", "      which every member of the", "      workspace reads"}));
+    // The last column stands in the second half of the row: the rest goes on a step further in.
+    expect(eq(lines(ui::draw_lines(Mark::None, "  abi=glibc  library=libstdc++  arch=x86_64  triple=x86_64-linux-gnu", window(50))),
+              std::vector<std::string>{"      abi=glibc  library=libstdc++  arch=x86_64", "        triple=x86_64-linux-gnu"}));
+}};

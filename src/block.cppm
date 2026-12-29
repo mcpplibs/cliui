@@ -107,7 +107,8 @@ struct Message {
 [[nodiscard]] std::string line(Text lead, const Text& text, const Room& room, int hang = 0);
 
 // The lines of a program's own report behind one mark: each keeps the columns it was written with, and what
-// does not fit goes on under its last column, where that stands in the first half of the row.
+// does not fit goes on under its last column, where that stands in the first half of the row, else two columns
+// further in than the line, where it is set in.
 [[nodiscard]] std::string draw_lines(Mark mark, std::string_view text, const Room& room, Role role = Role::Plain);
 
 // Drawn for `stream` and written to it.
@@ -264,7 +265,7 @@ int rest_(const Row& row, std::size_t c, std::size_t n, int gap) {
 }
 
 // A report's line keeps the columns its caller laid out: what does not fit goes on under its last column,
-// when that stands in the first half of the row.
+// when that stands in the first half of the row, else a step further in than the line began.
 int hang_(std::string_view text, const Room& room) {
     std::size_t at = 0;
     for (auto run = text.find("  "); run != std::string_view::npos; run = text.find("  ", at)) {
@@ -272,8 +273,8 @@ int hang_(std::string_view text, const Room& room) {
         if (next == std::string_view::npos) break;
         at = next;
     }
-    const int column = prose::columns(text.substr(0, at));
-    return room.width > 0 && column * 2 <= room.width ? column : 0;
+    const int column = prose::columns(text.substr(0, at)), begun = static_cast<int>(std::min(text.find_first_not_of(' '), text.size()));
+    return room.width > 0 && column * 2 <= room.width ? column : begun > 0 ? begun + kGap : 0;
 }
 
 }  // namespace

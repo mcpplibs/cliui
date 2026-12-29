@@ -190,5 +190,5 @@ Where the commands are declared with mcpplibs.cmdline, the feature `cmdline` mak
 command the words of the command line reach, its commands under their groups, what it takes, its examples, the related
 commands with what they do, and how to see what this level of help leaves out.
 
-The descriptions of a page stand in one column. In a narrow window they move under their syntax, set in by two
-columns. In plain text each entry is one line.
+The descriptions of a page stand in one column, and one after a syntax much wider than the others under it (§4). In a
+narrow window all of them move under their syntax, set in by two. In plain text each entry is one line.
