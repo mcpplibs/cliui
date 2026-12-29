@@ -1,0 +1,49 @@
+[package]
+namespace   = "mcpplibs"
+name        = "cliui"
+version     = "0.1.0"
+description = "What a command-line program shows a person or an agent: blocks, help pages, progress, in two forms"
+license     = "Apache-2.0"
+authors     = ["mcpplibs"]
+repo        = "https://github.com/mcpplibs/cliui"
+
+[targets.cliui]
+kind = "lib"
+
+[targets.tour]
+kind = "bin"
+main = "examples/tour.cpp"
+
+[build]
+sources = ["src/*.cppm"]
+
+# A theme read from a JSON file (module mcpplibs.cliui.theme.json). The core reads no JSON.
+[features]
+default = []
+theme-json = { sources = ["src/feature/theme_json.cppm"] }
+
+[feature-deps.theme-json]
+nlohmann.json = "3.12.0"
+
+# The system is asked through mcpplibs.os, which is openkal and only openkal.
+[dependencies]
+mcpplibs.os = "0.4.27"
+
+# An ok image (`<arch>-openkal`) gets openkal's implementation from its platform.
+[target.'cfg(os = "openkal")']
+platform = "openkal-platform@0.34.5"
+
+[target.'cfg(os = "openkal")'.dependencies]
+mcpplibs.openkal = ">=0.27.4, <0.28.0"
+
+[dev-dependencies]
+mcpplibs.mtest = "0.11.6"
+
+[test]
+programs = "directory"
+discover = ["tests/**/*.cpp"]
+features = ["theme-json"]
+
+# The toolchain that also builds ok images.
+[toolchain]
+default = "llvm@23.1.3"

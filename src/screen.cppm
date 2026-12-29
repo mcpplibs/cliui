@@ -1,0 +1,496 @@
+// The one writer of a person's terminal: whole blocks, the space around and between them, and the region
+// at the bottom that is drawn again (docs/output.md §5). A caller says what a block is; where it stands
+// and whether a blank line precedes it is decided here.
+//
+// A destination that is not a person's terminal (a pipe, a file, CI, an agent) gets the text as it is
+// given: no spacing, no region. That is also so until `set_up` says otherwise.
+export module mcpplibs.cliui.screen;
+
+import std;
+import mcpplibs.os.terminal;
+export import mcpplibs.cliui.glyph;
+export import mcpplibs.cliui.prose;
+export import mcpplibs.cliui.theme;
+export import mcpplibs.cliui.mode;
+
+export namespace mcpplibs::cliui::screen {
+
+enum class Stream { Out, Err };
+
+// Everything drawing a block depends on. The functions that draw read nothing else.
+struct Room {
+    int width { 0 };                              // columns a row may take: the window's; 0: no limit
+    int height { 0 };
+    bool terminal { false };                      // a person reads it
+    theme::Palette palette {};                    // how many colours, and which
+    glyph::Set icons { glyph::Set::Symbols };
+};
+
+inline constexpr int kNarrowest = 24;             // a window under this is drawn as this
+
+// A row begins with an empty column; an icon stands in the next two, and text begins at `kText`.
+inline constexpr int kMargin = 1;
+inline constexpr int kText = 4;
+
+// ─── What the program states ───────────────────────────────
+
+struct Setup {
+    mode::Readers readers {};
+    theme::Depth depth { theme::Depth::None };    // of what a person reads
+    theme::Background background { theme::Background::Dark };
+    bool unicode { true };                        // the terminal shows more than ASCII
+    std::optional<glyph::Set> icons {};           // nullopt: the theme's, `ascii` without `unicode`
+    std::optional<int> width {};                  // stated for this run, whatever the destination; 0: no limit
+    std::function<std::pair<int, int>()> size {};                 // columns, rows; none: 80 by 24
+    std::function<void(Stream, std::string_view)> write {};       // none: std::cout and std::cerr, flushed
+    std::function<std::optional<std::string>()> read {};          // an answer's line; none: std::cin
+};
+
+void set_up(Setup setup);
+
+// The setup of this process: who reads each stream, what the terminal shows, its size.
+[[nodiscard]] Setup detect(const mode::Declaration& declaration = {}, const mode::Environment& environment = mode::process_environment);
+
+// `NO_COLOR` and `TERM=dumb` take the colour away. `COLORTERM` and `TERM` say how many there are; where
+// they say nothing, 24-bit.
+[[nodiscard]] theme::Depth depth_of(const mode::Environment& environment = mode::process_environment);
+
+// Whether the terminal shows more than ASCII, as far as the environment says.
+[[nodiscard]] bool shows_unicode(const mode::Environment& environment = mode::process_environment);
+
+// A width given as text, as a variable or an option states it: `0` is no limit. Nothing for no number.
+[[nodiscard]] std::optional<int> width_of(std::string_view text);
+
+// The room to draw in for a stream.
+[[nodiscard]] Room room(Stream stream = Stream::Out);
+
+// ─── Writing ───────────────────────────────────────────────
+
+// What a block is, for the space around it. A `Step` is a row of a list that the region goes on with; a
+// `Detail` belongs to the block above it.
+enum class Kind { Result, Step, Detail, Rows, Fields, Text, Message, Total };
+
+// `text`: whole lines.
+void write(Stream stream, Kind kind, std::string_view text);
+
+// A question, answered on the row it ends on: written without a newline, the region gone before it.
+// Without a text: what follows is drawn by someone else (a menu).
+void ask(Stream stream, std::string_view text = {});
+
+// The line a person typed; nothing at the end of input.
+[[nodiscard]] std::optional<std::string> answer();
+
+// ─── The region that is drawn again ────────────────────────
+//
+// `draw` gives its lines for a room and a tick (tenths of a second); it runs on the screen's own
+// thread, so it owns what it shows. The region appears once `delay` has passed, is composed ten times a
+// second, and stands under everything written meanwhile. Only a person's terminal has one. A composed
+// frame reaches the terminal as the rows that differ from the one before (`rewrite`).
+using Draw = std::function<std::string(const Room&, std::uint64_t tick)>;
+void live(Draw draw, std::chrono::milliseconds delay = std::chrono::milliseconds(300));
+void live_end();
+
+// The bytes that bring a region standing just above the cursor from `shown` to `frame`, both whole
+// lines: a row that did not change gets none, neither text nor an erase, so what a person has selected
+// in it stays selected.
+[[nodiscard]] std::string rewrite(std::string_view shown, std::string_view frame);
+
+// One line of what is waited on: a region that the next output ends.
+void status(std::string text);
+
+// Before another program takes the terminal, and at the end: the region is gone, nothing draws, and what
+// was said is set off from what follows.
+void release();
+
+// The program was asked to end (Ctrl-C): the region is gone and none comes again.
+void close();
+
+// ─── Others who write to the terminal ──────────────────────
+//
+// A program's own writer (a log) holds this mutex for one whole piece of output and says that it wrote:
+// the region is then drawn again whole, below. Nothing that draws is called while it is held.
+[[nodiscard]] std::mutex& output_mutex();
+void wrote_elsewhere();
+
+}  // namespace mcpplibs::cliui::screen
+
+module :private;
+
+namespace mcpplibs::cliui::screen {
+
+namespace {
+
+using Clock = std::chrono::steady_clock;
+constexpr auto kFrame = std::chrono::milliseconds(100);
+
+struct State {
+    Setup setup;
+    // Held apart: it is called without the lock, and keeps its place from one question to the next.
+    std::shared_ptr<std::function<std::optional<std::string>()>> read;
+    std::optional<Kind> before;          // the last block on the terminal
+    // Output of more than one row is set off from the prompts by a blank line above and below it; one row
+    // is not. Whether a second comes is not known when the first is written: `alone` is that first row,
+    // which then moves one down.
+    bool page { false };
+    std::string alone;
+    std::uint64_t alone_epoch { 0 };
+    // The region. Its lines are held so that a block written above it does not wait for a frame.
+    Draw draw;
+    bool transient { false };            // the next output ends it (`status`)
+    bool closed { false };               // none comes again (`close`)
+    Clock::time_point since {}, due {};
+    std::string shown;                   // the frame on the terminal; empty: none
+    int widest { 0 };
+    std::pair<int, int> drawn_for {};    // the window it was drawn for: columns, rows
+    std::uint64_t epoch { 0 };           // the count of what others wrote, when it was drawn
+    std::condition_variable_any wake;
+    std::jthread ticker;                 // last: joined before what it reads is gone
+};
+
+// Never destroyed: the region's thread may outlive the statics.
+State& state_() {
+    static State& state = *new State;
+    return state;
+}
+
+std::atomic<std::uint64_t>& elsewhere_() {
+    static std::atomic<std::uint64_t> count { 0 };
+    return count;
+}
+
+// Under the lock.
+void put_(Stream stream, std::string_view text) {
+    if (text.empty()) return;
+    if (const auto& write = state_().setup.write) return write(stream, text);
+    auto& out = stream == Stream::Out ? std::cout : std::cerr;
+    out.write(text.data(), static_cast<std::streamsize>(text.size()));
+    out.flush();
+}
+
+bool person_(const State& s, Stream stream) { return stream == Stream::Out ? s.setup.readers.out : s.setup.readers.err; }
+
+// The setup is read under a lock of its own: a region's `draw` runs under the output's and may ask for a room.
+std::mutex& settings_() {
+    static std::mutex mutex;
+    return mutex;
+}
+
+Room room_(const State& s, Stream stream) {
+    std::lock_guard guard(settings_());
+    const auto& setup = s.setup;
+    Room r;
+    r.terminal = person_(s, stream);
+    if (!r.terminal) { r.width = setup.width.value_or(0); return r; }
+    const auto [columns, rows] = setup.size ? setup.size() : std::pair{80, 24};
+    r.width = setup.width.value_or(std::max(columns, kNarrowest));
+    r.height = rows;
+    r.palette = theme::palette(setup.depth, setup.background);
+    r.icons = setup.icons ? *setup.icons : setup.unicode ? theme::current().icons : glyph::Set::Ascii;
+    return r;
+}
+
+// Takes the region off the terminal, where that is known to be possible: nobody else wrote since, and
+// no line of it is wider than the window is now (what a terminal does with those differs).
+std::string erased_(State& s, const Room& r) {
+    const auto frame = std::exchange(s.shown, {});
+    if (frame.empty() || s.epoch != elsewhere_() || (r.width > 0 && s.widest > r.width)) return {};
+    return std::format("\x1b[{}A\r\x1b[J", std::ranges::count(frame, '\n'));
+}
+
+// The blank line above the output, once it is known to be more than a row. The row that was alone is drawn
+// again under it, unless something else wrote since or the window has broken it.
+std::string opened_(State& s, const Room& r) {
+    if (std::exchange(s.page, true)) return {};
+    const auto alone = std::exchange(s.alone, {});
+    if (!s.before) return "\n";
+    if (alone.empty() || s.alone_epoch != elsewhere_() || (r.width > 0 && prose::columns(alone) > r.width)) return {};
+    return "\x1b[1A\r\x1b[J\n" + alone;
+}
+
+// The region's next frame, and what has to stand before it. Empty: there is none to draw.
+struct Composed { std::string opened, frame; };
+
+Composed composed_(State& s, const Room& r) {
+    if (!s.draw || Clock::now() < s.due) return {};
+    auto frame = s.draw(r, static_cast<std::uint64_t>((Clock::now() - s.since) / kFrame));
+    if (frame.empty()) return {};
+    if (!frame.ends_with('\n')) frame += '\n';
+    // Apart from what was said above it. A wait is one row, and is replaced by a result that may be alone.
+    std::string opened;
+    if (!s.transient) opened = opened_(s, r);
+    if (s.before && s.page && *s.before != Kind::Step) frame.insert(0, "\n");
+    s.widest = 0;
+    for (const auto line : std::views::split(frame, '\n')) s.widest = std::max(s.widest, prose::columns(std::string_view(line)));
+    s.epoch = elsewhere_();
+    s.drawn_for = {r.width, r.height};
+    s.shown = frame;
+    return {std::move(opened), std::move(frame)};
+}
+
+std::string drawn_(State& s, const Room& r) {
+    const auto next = composed_(s, r);
+    return next.opened + next.frame;
+}
+
+// The region brought to its next frame: row by row where it stands as it was left, else erased and drawn
+// again: after other output, in a window of another size, or one too low to reach its first row.
+std::string redrawn_(State& s, const Room& r) {
+    const auto shown = s.shown;
+    const bool intact = !shown.empty() && s.epoch == elsewhere_()
+                        && s.drawn_for == std::pair{r.width, r.height} && (r.width <= 0 || s.widest <= r.width)
+                        && std::ranges::count(shown, '\n') < r.height;
+    if (!intact) {
+        const auto erase = erased_(s, r);
+        return erase + drawn_(s, r);
+    }
+    const auto next = composed_(s, r);
+    if (next.frame.empty()) return erased_(s, r);
+    if (next.opened.empty()) return rewrite(shown, next.frame);
+    return std::format("\x1b[{}A\r\x1b[J", std::ranges::count(shown, '\n')) + next.opened + next.frame;
+}
+
+void tick_(std::stop_token stop) {
+    auto& s = state_();
+    std::unique_lock lock(output_mutex());
+    while (!stop.stop_requested()) {
+        if (!s.draw) { s.wake.wait(lock, stop, [&] { return static_cast<bool>(s.draw); }); continue; }
+        const auto r = room_(s, Stream::Out);
+        if (Clock::now() >= s.due) put_(Stream::Out, redrawn_(s, r));
+        s.wake.wait_for(lock, stop, kFrame, [] { return false; });
+    }
+}
+
+bool apart_(std::optional<Kind> before, Kind kind) {
+    if (!before || kind == Kind::Detail) return false;
+    return *before != kind || kind == Kind::Rows || kind == Kind::Fields || kind == Kind::Message;
+}
+
+void live_(Draw draw, std::chrono::milliseconds delay, bool transient) {
+    auto& s = state_();
+    std::lock_guard guard(output_mutex());
+    if (s.closed || !s.setup.readers.out) return;
+    if (!s.draw) {
+        s.since = Clock::now();
+        s.due = s.since + delay;
+    }
+    s.draw = std::move(draw);
+    s.transient = transient;
+    if (!s.ticker.joinable()) {
+        static const bool once = std::atexit(release) == 0;
+        (void)once;
+        s.ticker = std::jthread(tick_);
+    }
+    s.wake.notify_all();
+}
+
+// Under the lock.
+std::string ended_(State& s) {
+    s.draw = nullptr;
+    return erased_(s, room_(s, Stream::Out));
+}
+
+std::string lower_(std::string text) {
+    std::ranges::transform(text, text.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+    return text;
+}
+
+}  // namespace
+
+std::mutex& output_mutex() {
+    static std::mutex mutex;
+    return mutex;
+}
+
+void wrote_elsewhere() { elsewhere_().fetch_add(1); }
+
+void set_up(Setup setup) {
+    std::lock_guard guard(output_mutex());
+    auto& s = state_();
+    std::lock_guard settings(settings_());
+    s.read = setup.read ? std::make_shared<std::function<std::optional<std::string>()>>(std::move(setup.read)) : nullptr;
+    s.setup = std::move(setup);
+}
+
+theme::Depth depth_of(const mode::Environment& environment) {
+    using theme::Depth;
+    const auto value = [&](std::string_view name) { return environment(name).value_or(""); };
+    // Present and not empty, as the NO_COLOR convention has it: `NO_COLOR=` clears an inherited value.
+    if (!value("NO_COLOR").empty()) return Depth::None;
+    const auto term = value("TERM");
+    if (term == "dumb") return Depth::None;
+    if (const auto said = lower_(value("COLORTERM")); said == "truecolor" || said == "24bit") return Depth::TrueColor;
+    if (term == "linux" || term == "ansi" || term.starts_with("vt") || term.ends_with("-16color")) return Depth::Ansi16;
+    if (term.contains("256color")) return Depth::Ansi256;
+    return Depth::TrueColor;
+}
+
+bool shows_unicode(const mode::Environment& environment) {
+    const auto value = [&](std::string_view name) { return environment(name).value_or(""); };
+    if (value("TERM") == "linux") return false;   // the kernel's console: 512 glyphs, no braille
+    for (const std::string_view name : {"LC_ALL", "LC_CTYPE", "LANG"}) {
+        const auto locale = value(name);
+        if (locale.empty()) continue;
+        const auto dot = locale.find('.');
+        if (dot == std::string::npos) return true;   // no code set named (C, POSIX, en_US)
+        const auto set = lower_(locale.substr(dot + 1, locale.find('@') - dot - 1));
+        return set == "utf-8" || set == "utf8";
+    }
+    return true;
+}
+
+std::optional<int> width_of(std::string_view text) {
+    int w = 0;
+    const auto [end, ec] = std::from_chars(text.data(), text.data() + text.size(), w);
+    if (ec != std::errc{} || end != text.data() + text.size() || w < 0) return std::nullopt;
+    return w == 0 ? 0 : std::max(w, kNarrowest);
+}
+
+Setup detect(const mode::Declaration& declaration, const mode::Environment& environment) {
+    Setup setup;
+    setup.readers = mode::readers(mode::detect(declaration, environment));
+    setup.depth = depth_of(environment);
+    setup.unicode = shows_unicode(environment);
+    // `COLORFGBG` is rxvt's "fg;bg": 7 and 9 to 15 are light backgrounds.
+    if (const auto said = environment("COLORFGBG")) {
+        const auto bg = std::string_view(*said).substr(said->rfind(';') + 1);
+        int n = 0;
+        const auto [end, ec] = std::from_chars(bg.data(), bg.data() + bg.size(), n);
+        if (ec == std::errc{} && end == bg.data() + bg.size() && (n == 7 || (n >= 9 && n <= 15)))
+            setup.background = theme::Background::Light;
+    }
+    setup.size = [] {
+        namespace terminal = mcpplibs::os::terminal;
+        auto size = terminal::size(terminal::stream::out);
+        if (!size) size = terminal::size(terminal::stream::err);
+        return size ? std::pair{static_cast<int>(size->columns), static_cast<int>(size->rows)} : std::pair{80, 24};
+    };
+    return setup;
+}
+
+Room room(Stream stream) { return room_(state_(), stream); }
+
+// The cursor stands below the last row before and after. It goes to the first row and down from there, so
+// that only the rows that differ are written; a row is erased as it is written, from its first column,
+// because the cursor after a row as wide as the window stands on its last cell.
+std::string rewrite(std::string_view shown, std::string_view frame) {
+    const auto rows = [](std::string_view text) {
+        std::vector<std::string_view> out;
+        for (std::size_t end; (end = text.find('\n')) != std::string_view::npos; text.remove_prefix(end + 1))
+            out.push_back(text.substr(0, end));
+        return out;
+    };
+    const auto before = rows(shown), after = rows(frame);
+    if (before == after) return {};
+    std::string out = before.empty() ? std::string() : std::format("\x1b[{}A", before.size());
+    std::size_t at = 0;
+    const auto down = [&](std::size_t to) {
+        if (to > at) out += std::format("\x1b[{}B", to - at);
+        at = to;
+        out += '\r';
+    };
+    for (std::size_t i = 0; i < std::min(before.size(), after.size()); ++i) {
+        if (before[i] == after[i]) continue;
+        down(i);
+        out += "\x1b[K";
+        out += after[i];
+    }
+    if (after.size() > before.size()) {
+        down(before.size());
+        for (std::size_t i = before.size(); i < after.size(); ++i) out += std::format("\x1b[K{}\n", after[i]);
+    } else if (after.size() < before.size()) {
+        down(after.size());
+        out += "\x1b[J";
+    } else {
+        down(before.size());
+    }
+    return out;
+}
+
+void write(Stream stream, Kind kind, std::string_view text) {
+    if (text.empty()) return;
+    std::string block(text);
+    if (!block.ends_with('\n')) block += '\n';
+    std::lock_guard guard(output_mutex());
+    auto& s = state_();
+    if (!person_(s, stream)) {
+        put_(stream, block);
+        return;
+    }
+    const auto r = room_(s, stream);
+    // The region is standard output's, and both streams end at the one terminal.
+    if (s.setup.readers.out) put_(Stream::Out, s.transient ? ended_(s) : erased_(s, r));
+    const bool row = kind == Kind::Result || kind == Kind::Step || kind == Kind::Detail;
+    if (!s.before && !s.page && row && std::ranges::count(block, '\n') == 1) {
+        s.alone = block;
+        s.alone_epoch = elsewhere_();
+    } else {
+        block.insert(0, opened_(s, r) + (apart_(s.before, kind) ? "\n" : ""));
+    }
+    put_(stream, block);
+    if (kind != Kind::Detail) s.before = kind;
+    else if (!s.before) s.before = Kind::Result;
+    if (s.setup.readers.out) put_(Stream::Out, drawn_(s, room_(s, Stream::Out)));
+}
+
+void ask(Stream stream, std::string_view text) {
+    std::lock_guard guard(output_mutex());
+    auto& s = state_();
+    put_(Stream::Out, ended_(s));
+    const auto r = room_(s, stream);
+    put_(stream, (r.terminal ? opened_(s, r) + (s.before ? "\n" : "") : std::string()) + std::string(text));
+    s.before = Kind::Text;
+}
+
+std::optional<std::string> answer() {
+    std::shared_ptr<std::function<std::optional<std::string>()>> read;
+    {
+        std::lock_guard guard(output_mutex());
+        read = state_().read;
+    }
+    if (read) return (*read)();
+    std::string line;
+    if (!std::getline(std::cin, line)) return std::nullopt;
+    return line;
+}
+
+void live(Draw draw, std::chrono::milliseconds delay) { live_(std::move(draw), delay, false); }
+
+void live_end() {
+    std::lock_guard guard(output_mutex());
+    put_(Stream::Out, ended_(state_()));
+}
+
+void status(std::string text) {
+    live_([text = std::move(text)](const Room& r, std::uint64_t tick) {
+        const std::string elapsed = tick >= 30 ? std::format("  {} s", tick / 10) : "";
+        const auto shown = prose::elide(text, r.width - kText - 1 - prose::columns(elapsed));
+        return theme::paint({{std::string(kMargin, ' ') + std::string(glyph::icon(r.icons, glyph::Icon::Busy, tick)), prose::Role::Accent},
+                             {" " + shown}, {elapsed, prose::Role::Muted}}, r.palette);
+    }, std::chrono::milliseconds(300), true);
+}
+
+void release() {
+    auto& s = state_();
+    {
+        std::lock_guard guard(output_mutex());
+        put_(Stream::Out, ended_(s));
+        if (s.page && s.before) put_(s.setup.readers.out ? Stream::Out : Stream::Err, "\n");
+        s.page = false;
+        s.before.reset();
+        s.alone.clear();
+    }
+    if (s.ticker.joinable()) {
+        s.ticker.request_stop();
+        s.ticker.join();
+        s.ticker = {};
+    }
+}
+
+void close() {
+    std::lock_guard guard(output_mutex());
+    auto& s = state_();
+    s.closed = true;
+    put_(Stream::Out, ended_(s));
+}
+
+}  // namespace mcpplibs::cliui::screen
