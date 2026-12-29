@@ -46,7 +46,7 @@ using Text = std::vector<Span>;
 // `wrap` for plain text.
 [[nodiscard]] std::vector<std::string> wrap(std::string_view text, int width);
 
-// A qualified name, `ns:name@version`: the name stands out, what is around it is quiet, and it stays on
+// A qualified name, `ns:name@version` or a part of it: the name stands out, what is around it is quiet, and it stays on
 // one row.
 [[nodiscard]] Text qualified_name(std::string_view text);
 
@@ -188,10 +188,18 @@ std::vector<Word> pieces_(const Word& word, int first, int rest) {
     return out;
 }
 
-// `ns:name@version`, as it can be given back to a command.
+// Digits and dots, then what follows a `-` or a `+`: no version of `me@163.com`.
+bool version_(std::string_view v) {
+    const auto numbers = v.substr(0, v.find_first_of("-+"));
+    return !numbers.empty() && std::ranges::all_of(numbers, [](char c) { return c == '.' || (c >= '0' && c <= '9'); });
+}
+
+// `ns:name@version`, or `name@1.2.3`, as it can be given back to a command.
 bool qualified_(std::string_view w) {
     const auto colon = w.find(':'), at = w.find('@');
-    if (colon == std::string_view::npos || at == std::string_view::npos || colon == 0 || at < colon + 2 || at + 1 >= w.size()) return false;
+    const auto name = colon == std::string_view::npos ? 0 : colon + 1;
+    if (colon == 0 || at == std::string_view::npos || at < name + 1 || at + 1 >= w.size()) return false;
+    if (name == 0 && !version_(w.substr(at + 1))) return false;
     return std::ranges::all_of(w, [](char c) { return std::isalnum(static_cast<unsigned char>(c)) != 0 || std::string_view(":@._+-").contains(c); });
 }
 

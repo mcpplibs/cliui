@@ -21,8 +21,8 @@ one of these holds:
 
 An agent changes what is drawn. Whether a question may be asked stays with what was declared.
 
-`NO_COLOR` and `TERM=dumb` take the colour away and nothing else. A width that the caller states holds for any
-destination; `0` is no limit.
+`NO_COLOR` and `TERM=dumb` take the colour away and nothing else. `CLICOLOR_FORCE` and `FORCE_COLOR` add it to plain
+text, whose layout stays. A width that the caller states holds for any destination; `0` is no limit.
 
 The plain text is stable: a script may match it. What a terminal shows is no interface.
 
@@ -41,24 +41,38 @@ The text of a block has no leading space and no symbol of its own. The mark give
 | `Rows` | rows of the same columns, each column with its way to overflow | lists, plans |
 | `Fields` | labels and values, in groups | what a thing is, settings, checks |
 | `Message` | a mark, a summary, facts, the next commands, remarks | a problem |
+| `Choice` | a question, options with a name and a remark, the one the cursor is on | one of several |
 
 The first column of a row is empty, an icon stands in the next two, and text begins at column 4, in every block
-and with every icon set. In plain text it begins at column 3. A row that continues begins under the text it
-continues. What qualifies a value (where it is from, what it was before) stands after it in the quiet colour,
-and whole on the next row where this one does not hold both. Commands that follow stand in one column and their
-purposes in another, where a long one goes on beneath itself; each purpose stands under its command where the window
-leaves that column fewer than 24 columns.
+and with every icon set. In plain text it begins at column 3, and a heading, which has no strong letters there, at
+column 0. A row that continues begins under the text it continues. What qualifies a value (where it is from, what
+it was before) stands after it in the quiet colour, and whole on the next row where this one does not hold both.
+Commands that follow stand in one column and their purposes in another, where a long one goes on beneath itself; each
+purpose stands under its command where the window leaves that column fewer than 24 columns.
 
 A fact there are many of is a list: one row of it that counts the rest, or all of it in columns.
 
-A qualified name is shown one way wherever it is named: in `ns:name@version` the name stands out and what is
-around it is quiet. `prose::read` finds such names and what stands in backticks in a sentence.
+A qualified name is shown one way wherever it is named: in `ns:name@version` and in `name@1.2.3` the name stands out
+and what is around it is quiet. `prose::read` finds such names and what stands in backticks in a sentence.
 
 Rows have names over their columns where the values do not say what they are. The names are a row in the quiet
 colour, and there is none where there are no rows. In plain text such a table begins at column 0 where no row has a
-mark, so that a line can be found by its first word.
+mark, so that a line can be found by its first word. A list may have a sign (`Rows::sign`), which plain text shows
+before each row that has no mark.
 
 A command shows no title that repeats what was typed.
+
+A `Message` may state a word for its mark, such as `error`. Plain text then begins with `error: ` at column 0, which
+is what programs search a log for. A terminal shows the mark.
+
+**A choice.** On a person's terminal the options are rows with a cursor. The arrows, `j` and `k` move it and go
+round at the ends, Page Up, Page Down, Home and End move it further, Enter chooses, and Esc, `q` and Ctrl-C leave
+with nothing chosen. Where there are more options than fit, at most fifteen rows around the cursor are shown, and
+under them which row of how many it is on. The rows are gone afterwards, and the caller says what was chosen.
+
+Where no cursor can move (standard output is redirected, or a program reads it) the options are numbered on
+standard error, and a question takes the number, the name, or an empty line for the option the choice began at. What
+names none is asked again. The end of input chooses nothing.
 
 ## 4. Text and icons
 
@@ -72,9 +86,15 @@ that has no place to break stays whole.
 **Overflow.** A list has one row for each thing. Where its columns do not fit, those that have a `rank` are left out, the
 greatest first, until what stays has the columns it wants (`least`); a column in which no row has anything is left out as
 well. What is left out is given where the one thing is shown, and in the plain text, which always has every column. A column
-without a rank that does not fit moves to a line of its own, in every row alike. The value of a `Field` that does not fit
-beside its label stands under it. A column that is `Cut` or `Shorten` is shortened, which `…` says. The window's width is the
-only limit a row has; a window under 24 columns is drawn as 24.
+without a rank that does not fit moves to a line of its own, in every row alike, and its name is not drawn. The value of a
+`Field` that does not fit beside its label stands under it, and so does the remark of a `Result` beside its sentence. A
+column that is `Cut` or `Shorten` is shortened, which `…` says. The window's width is the only limit a row has; a window
+under 24 columns is drawn as 24.
+
+**A few wide names.** Names before their descriptions, such as the options of a command, are a column that is `Reach`:
+it has the width that takes the fewest rows, and at most a third of the names are wider. A wider name has its
+description under it, in the column of the others; one among at least four has it beside itself where the row holds
+both. Where more names are wide, or the descriptions have no room, each description stands under its name.
 
 **Colour.** Each role has one meaning. A verdict colours its icon and not its sentence. Nothing is said by
 colour alone.
@@ -95,9 +115,10 @@ The dot sets are braille patterns (U+2800 to U+28FF), whose East Asian width is 
 terminal. The lowest of the four rows of dots stays empty, so that the icons of two rows that follow each other
 do not touch.
 
-The set is the theme's unless the caller chooses one, and `ascii` where the locale's character set is not UTF-8
-or `TERM` is `linux`. Whether a font has the patterns cannot be asked: a terminal that shows boxes takes
-`ascii`.
+The set is the theme's unless the caller chooses one, and `ascii` where the locale's character set is not UTF-8,
+`TERM` is `linux`, or the terminal is the console window of Windows, whose font lacks the patterns: one that has
+them states `WT_SESSION`, `TERM_PROGRAM`, `ConEmuANSI` or `TERM`. Whether a font has the patterns cannot be asked:
+a terminal that shows boxes takes `ascii`.
 
 ## 5. The screen
 
@@ -110,13 +131,17 @@ The writer adds it: no text brings its own.
 
 **The region that is drawn again** stands at the bottom, for progress and for what is waited on.
 
-- It appears after 300 ms and is composed ten times a second. An operation that ends sooner shows its result
-  only.
+- It appears after 300 ms and is composed ten times a second, and at once where the caller says that it changed
+  (`refresh`). An operation that ends sooner shows its result only.
 - A composed frame reaches the terminal as the rows that differ from the one before. A row that did not change
   gets no bytes, so what a person has selected in it stays selected. The region is erased and drawn again whole
   after other output, in a window whose size changed, and in one too low to reach its first row.
 - What is written meanwhile stands above it. At the end it is gone and the results remain.
 - The cursor stays visible, so an interrupted program leaves nothing to restore.
+
+**Questions** stand on standard error: they are not output. Keys are read one at a time (`presses`) with the terminal
+in the mode that gives them, for no longer than they are asked for; Ctrl-C is a key then, so the mode is restored on
+every way out.
 
 **Progress.**
 
@@ -143,7 +168,8 @@ more against `#1E1E1E` and `#FFFFFF`.
 
 A terminal takes 24-bit, 256, 16 or no colour. `COLORTERM` and `TERM` say which; where they say nothing it is
 24-bit. Among 256 a colour is the nearest one. Among 16 it is chosen by hue and lightness, so that red arrives
-as red and grey as grey.
+as red and grey as grey. Those 16 are the terminal's own colours, which stand on its background whichever it is; for
+more colours the background is asked for once, before the first of them (`Setup::background`).
 
 A theme file (feature `theme-json`) is a partial override: what it does not say is the base's.
 
@@ -164,8 +190,12 @@ One shape serves every depth of a tree: an overview of the categories with a few
 whole, one command. An overview that is to fit a window has its headings beside the entries (`beside`), where they
 take no row of their own, as long as the window leaves the descriptions 36 columns.
 
-The descriptions of a page stand in one column. In a narrow window they move under their syntax, set in by two
-columns. In plain text each entry is one line.
+Where the commands are declared with mcpplibs.cmdline, the feature `cmdline` makes the page from the declaration: the
+command the words of the command line reach, its commands under their groups, what it takes, its examples, the related
+commands with what they do, and how to see what this level of help leaves out.
+
+The descriptions of a page stand in one column, and one after a syntax much wider than the others under it (§4). In a
+narrow window all of them move under their syntax, set in by two. In plain text each entry is one line.
 
 ## 8. What a test looks at
 

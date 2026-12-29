@@ -119,3 +119,15 @@ UTest Prose__ColourAddsNothingToTheText{"Prose.ColourAddsNothingToTheText", [] {
     }
     expect(eq(stripped, prose::plain(text)));
 }};
+
+// A name with a version is one also where no namespace is written; an address and a handle are none.
+UTest Prose__ANameWithAVersionIsAName{"Prose.ANameWithAVersionIsAName", [] {
+    const auto names = [](std::string_view sentence) {
+        std::vector<std::string> out;
+        for (const auto& span : prose::read(sentence))
+            if (span.strong) out.push_back(span.text);
+        return out;
+    };
+    expect(eq(names("ninja@1.12.1, tool.lib@2.0-rc.1 and ns:jq@latest are here"), std::vector<std::string>{"ninja", "tool.lib", "jq"}));
+    expect(names("write to me@163.com, @someone or a@b, not x@").empty());
+}};

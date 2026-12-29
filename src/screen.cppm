@@ -7,11 +7,13 @@
 export module mcpplibs.cliui.screen;
 
 import std;
+import mcpplibs.os.platform;
 import mcpplibs.os.terminal;
 export import mcpplibs.cliui.glyph;
 export import mcpplibs.cliui.prose;
 export import mcpplibs.cliui.theme;
 export import mcpplibs.cliui.mode;
+export import mcpplibs.cliui.keys;
 
 export namespace mcpplibs::cliui::screen {
 
@@ -37,13 +39,16 @@ inline constexpr int kText = 4;
 struct Setup {
     mode::Readers readers {};
     theme::Depth depth { theme::Depth::None };    // of what a person reads
-    theme::Background background { theme::Background::Dark };
+    theme::Depth forced { theme::Depth::None };   // of plain text: whoever collects it draws colours (`CLICOLOR_FORCE`)
+    // Asked once, before the first drawing with colours: a terminal answers in its own time. None: dark.
+    std::function<theme::Background()> background {};
     bool unicode { true };                        // the terminal shows more than ASCII
     std::optional<glyph::Set> icons {};           // nullopt: the theme's, `ascii` without `unicode`
     std::optional<int> width {};                  // stated for this run, whatever the destination; 0: no limit
     std::function<std::pair<int, int>()> size {};                 // columns, rows; none: 80 by 24
     std::function<void(Stream, std::string_view)> write {};       // none: std::cout and std::cerr, flushed
     std::function<std::optional<std::string>()> read {};          // an answer's line; none: std::cin
+    std::function<std::optional<keys::Press>()> press {};         // a key; none: the terminal's
 };
 
 void set_up(Setup setup);
@@ -55,8 +60,17 @@ void set_up(Setup setup);
 // they say nothing, 24-bit.
 [[nodiscard]] theme::Depth depth_of(const mode::Environment& environment = mode::process_environment);
 
-// Whether the terminal shows more than ASCII, as far as the environment says.
-[[nodiscard]] bool shows_unicode(const mode::Environment& environment = mode::process_environment);
+// `CLICOLOR_FORCE` and `FORCE_COLOR`, to something other than empty, `0` and `false`: colours also where no
+// person reads. `NO_COLOR` outranks both.
+[[nodiscard]] theme::Depth forced_depth(const mode::Environment& environment = mode::process_environment);
+
+// Whether the terminal shows more than ASCII, as far as the environment says. The console window of Windows
+// has a font without these icons; a terminal that shows them names itself, or states `TERM`.
+[[nodiscard]] bool shows_unicode(const mode::Environment& environment = mode::process_environment,
+                                 bool windows = os::host() == os::platform::windows);
+
+// What `COLORFGBG` says, rxvt's "fg;bg": 7 and 9 to 15 are light backgrounds. Nothing where it says nothing.
+[[nodiscard]] std::optional<theme::Background> background_of(const mode::Environment& environment = mode::process_environment);
 
 // A width given as text, as a variable or an option states it: `0` is no limit. Nothing for no number.
 [[nodiscard]] std::optional<int> width_of(std::string_view text);
@@ -80,14 +94,20 @@ void ask(Stream stream, std::string_view text = {});
 // The line a person typed; nothing at the end of input.
 [[nodiscard]] std::optional<std::string> answer();
 
+// Each call waits for a key and returns it; nothing at the end of input. The terminal gives its keys as
+// they are pressed for as long as the function lives. Empty where there is no keyboard to read.
+[[nodiscard]] std::function<std::optional<keys::Press>()> presses();
+
 // ─── The region that is drawn again ────────────────────────
 //
-// `draw` gives its lines for a room and a tick (tenths of a second); it runs on the screen's own
-// thread, so it owns what it shows. The region appears once `delay` has passed, is composed ten times a
-// second, and stands under everything written meanwhile. Only a person's terminal has one. A composed
-// frame reaches the terminal as the rows that differ from the one before (`rewrite`).
+// `draw` gives its lines for a room and a tick (tenths of a second); it runs under the
+// screen's lock and owns what it shows. The region appears once `delay` has passed, is composed ten times a
+// second and by `refresh` at once, and stands under everything written meanwhile. Only a person's
+// terminal has one. A composed frame reaches the terminal as the rows that differ from the one before
+// (`rewrite`).
 using Draw = std::function<std::string(const Room&, std::uint64_t tick)>;
 void live(Draw draw, std::chrono::milliseconds delay = std::chrono::milliseconds(300));
+void refresh();
 void live_end();
 
 // The bytes that bring a region standing just above the cursor from `shown` to `frame`, both whole
@@ -125,6 +145,7 @@ constexpr auto kFrame = std::chrono::milliseconds(100);
 
 struct State {
     Setup setup;
+    std::optional<theme::Background> background;   // the answer to `setup.background`
     // Held apart: it is called without the lock, and keeps its place from one question to the next.
     std::shared_ptr<std::function<std::optional<std::string>()>> read;
     std::optional<Kind> before;          // the last block on the terminal
@@ -175,16 +196,27 @@ std::mutex& settings_() {
     return mutex;
 }
 
-Room room_(const State& s, Stream stream) {
+// Under the settings' lock. Colours of 16 are the terminal's own, on whichever background.
+theme::Palette palette_(State& s, theme::Depth depth) {
+    if (depth == theme::Depth::None) return {};
+    if (depth != theme::Depth::Ansi16 && !s.background) s.background = s.setup.background ? s.setup.background() : theme::Background::Dark;
+    return theme::palette(depth, s.background.value_or(theme::Background::Dark));
+}
+
+Room room_(State& s, Stream stream) {
     std::lock_guard guard(settings_());
     const auto& setup = s.setup;
     Room r;
     r.terminal = person_(s, stream);
-    if (!r.terminal) { r.width = setup.width.value_or(0); return r; }
+    if (!r.terminal) {
+        r.width = setup.width.value_or(0);
+        r.palette = palette_(s, setup.forced);
+        return r;
+    }
     const auto [columns, rows] = setup.size ? setup.size() : std::pair{80, 24};
     r.width = setup.width.value_or(std::max(columns, kNarrowest));
     r.height = rows;
-    r.palette = theme::palette(setup.depth, setup.background);
+    r.palette = palette_(s, setup.depth);
     r.icons = setup.icons ? *setup.icons : setup.unicode ? theme::current().icons : glyph::Set::Ascii;
     return r;
 }
@@ -309,6 +341,7 @@ void set_up(Setup setup) {
     std::lock_guard settings(settings_());
     s.read = setup.read ? std::make_shared<std::function<std::optional<std::string>()>>(std::move(setup.read)) : nullptr;
     s.setup = std::move(setup);
+    s.background.reset();
 }
 
 theme::Depth depth_of(const mode::Environment& environment) {
@@ -324,9 +357,23 @@ theme::Depth depth_of(const mode::Environment& environment) {
     return Depth::TrueColor;
 }
 
-bool shows_unicode(const mode::Environment& environment) {
+theme::Depth forced_depth(const mode::Environment& environment) {
+    using theme::Depth;
+    if (!environment("NO_COLOR").value_or("").empty()) return Depth::None;
+    const bool asked = std::ranges::any_of(std::array{"CLICOLOR_FORCE", "FORCE_COLOR"}, [&](std::string_view name) {
+        const auto said = lower_(environment(name).value_or(""));
+        return !said.empty() && said != "0" && said != "false";
+    });
+    if (!asked) return Depth::None;
+    return depth_of([&](std::string_view name) { return name == "TERM" ? std::nullopt : environment(name); });
+}
+
+bool shows_unicode(const mode::Environment& environment, bool windows) {
     const auto value = [&](std::string_view name) { return environment(name).value_or(""); };
     if (value("TERM") == "linux") return false;   // the kernel's console: 512 glyphs, no braille
+    if (windows && std::ranges::all_of(std::array<std::string_view, 4>{"TERM", "WT_SESSION", "TERM_PROGRAM", "ConEmuANSI"},
+                                       [&](std::string_view name) { return value(name).empty(); }))
+        return false;
     for (const std::string_view name : {"LC_ALL", "LC_CTYPE", "LANG"}) {
         const auto locale = value(name);
         if (locale.empty()) continue;
@@ -336,6 +383,16 @@ bool shows_unicode(const mode::Environment& environment) {
         return set == "utf-8" || set == "utf8";
     }
     return true;
+}
+
+std::optional<theme::Background> background_of(const mode::Environment& environment) {
+    const auto said = environment("COLORFGBG");
+    if (!said) return std::nullopt;
+    const auto last = std::string_view(*said).substr(said->rfind(';') + 1);
+    int n = 0;
+    const auto [end, ec] = std::from_chars(last.data(), last.data() + last.size(), n);
+    if (ec != std::errc{} || end != last.data() + last.size() || n < 0 || n > 15) return std::nullopt;
+    return n == 7 || n >= 9 ? theme::Background::Light : theme::Background::Dark;
 }
 
 std::optional<int> width_of(std::string_view text) {
@@ -349,15 +406,9 @@ Setup detect(const mode::Declaration& declaration, const mode::Environment& envi
     Setup setup;
     setup.readers = mode::readers(mode::detect(declaration, environment));
     setup.depth = depth_of(environment);
+    setup.forced = forced_depth(environment);
     setup.unicode = shows_unicode(environment);
-    // `COLORFGBG` is rxvt's "fg;bg": 7 and 9 to 15 are light backgrounds.
-    if (const auto said = environment("COLORFGBG")) {
-        const auto bg = std::string_view(*said).substr(said->rfind(';') + 1);
-        int n = 0;
-        const auto [end, ec] = std::from_chars(bg.data(), bg.data() + bg.size(), n);
-        if (ec == std::errc{} && end == bg.data() + bg.size() && (n == 7 || (n >= 9 && n <= 15)))
-            setup.background = theme::Background::Light;
-    }
+    setup.background = [environment] { return background_of(environment).value_or(theme::Background::Dark); };
     setup.size = [] {
         namespace terminal = mcpplibs::os::terminal;
         auto size = terminal::size(terminal::stream::out);
@@ -453,7 +504,38 @@ std::optional<std::string> answer() {
     return line;
 }
 
+std::function<std::optional<keys::Press>()> presses() {
+    {
+        std::lock_guard guard(output_mutex());
+        if (const auto& press = state_().setup.press) return press;
+    }
+    auto opened = keys::Reader::open();
+    if (!opened) return {};
+    // Shared by the copies of the function: the last one gives the terminal back.
+    struct Keyboard {
+        keys::Reader reader;
+        std::deque<keys::Press> pressed;
+    };
+    return [keyboard = std::make_shared<Keyboard>(std::move(*opened))] -> std::optional<keys::Press> {
+        auto& [reader, pressed] = *keyboard;
+        while (pressed.empty()) {
+            const auto read = reader.read(std::chrono::hours(1));
+            if (!read) return std::nullopt;
+            pressed.append_range(*read);
+        }
+        const auto first = pressed.front();
+        pressed.pop_front();
+        return first;
+    };
+}
+
 void live(Draw draw, std::chrono::milliseconds delay) { live_(std::move(draw), delay, false); }
+
+void refresh() {
+    std::lock_guard guard(output_mutex());
+    auto& s = state_();
+    if (s.draw && Clock::now() >= s.due) put_(Stream::Out, redrawn_(s, room_(s, Stream::Out)));
+}
 
 void live_end() {
     std::lock_guard guard(output_mutex());

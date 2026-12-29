@@ -53,10 +53,10 @@ std::string draw(const Page& page, const Room& room) {
     std::string out;
     const auto part = [&](std::string_view heading) {
         if (!out.empty()) out += '\n';
-        if (!heading.empty()) out += line(indent, {{std::string(heading), Role::Plain, true}}, room);
+        if (!heading.empty()) out += cliui::heading({{std::string(heading)}}, room);
     };
     if (!page.title.empty())
-        out += line(indent, {{page.title, Role::Plain, true}, {page.version.empty() ? "" : " " + page.version, Role::Muted}}, room);
+        out += heading({{page.title}, {page.version.empty() ? "" : " " + page.version, Role::Muted}}, room);
     if (!page.about.empty())
         for (const auto part : std::views::split(page.about, '\n')) out += line(indent, prose::read(std::string_view(part)), room);
     if (!page.usage.empty()) {
@@ -69,7 +69,7 @@ std::string draw(const Page& page, const Room& room) {
     }
     // One table for the page, so that the descriptions of every group stand under each other. The first
     // column is that of the headings beside their entries, and takes no room where there are none.
-    Rows table{.columns = {{Overflow::Keep}, {Overflow::Keep}, {Overflow::Keep}, {Overflow::Wrap}}, .hang = 2};
+    Rows table{.columns = {{Overflow::Keep}, {Overflow::Reach}, {Overflow::Keep}, {Overflow::Wrap}}, .hang = 2};
     const auto widest = [&](auto&& of) {
         int out = 0;
         for (const auto* groups : {&page.groups, &page.options})

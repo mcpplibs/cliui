@@ -1,5 +1,6 @@
 // Each block, a help page at three depths, and a run with its progress. On a terminal this is what a person
-// sees; piped, or with `--plain`, the same data as plain text. `TOOL_WIDTH` states a width.
+// sees; piped, or with `--plain`, the same data as plain text. `TOOL_WIDTH` states a width. `--choose` asks for
+// one of several and says which it was.
 import std;
 import mcpplibs.cliui;
 
@@ -12,7 +13,7 @@ void blocks() {
     show(Result{.mark = Mark::Done, .text = prose::read("example:ninja@1.12.1 is installed")}, Kind::Result);
     show(Result{.mark = Mark::Warn, .text = prose::read("the index is a week old; `tool update` renews it")}, Kind::Result);
 
-    Rows rows{.columns = {{Overflow::Keep}, {Overflow::Keep}, {Overflow::Cut}}, .symbols = true};
+    Rows rows{.columns = {{Overflow::Keep}, {Overflow::Keep}, {Overflow::Cut}}, .sign = std::string(glyph::note)};
     rows.rows.push_back({.cells = {prose::qualified_name("example:glibc@2.44"), {{"inactive", Role::Muted}}, {{"the GNU C library"}}}});
     rows.rows.push_back({.cells = {prose::qualified_name("example:jq@1.8.2"), {{"declared", Role::Muted}}, {{"a command line JSON processor"}}},
                          .mark = Mark::Current});
@@ -87,6 +88,17 @@ void run() {
     screen::live_end();
 }
 
+int ask() {
+    Choice choice{.question = "which version of example:ninja?", .at = 2, .keys = "Enter chooses, Esc leaves"};
+    for (int minor = 40; minor > 0; --minor) choice.options.push_back({std::format("1.{}.0", minor)});
+    choice.options[choice.at].text = "in use";
+    const auto chosen = choose(choice);
+    show(chosen ? Result{.mark = Mark::Done, .text = prose::read("example:ninja@" + choice.options[*chosen].name + " is in use")}
+                : Result{.text = {{"nothing was changed"}}}, screen::Kind::Result);
+    screen::release();
+    return chosen ? 0 : 1;
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -94,6 +106,7 @@ int main(int argc, char** argv) {
     auto setup = screen::detect({.program = plain});
     if (const auto width = mode::process_environment("TOOL_WIDTH")) setup.width = screen::width_of(*width);
     screen::set_up(std::move(setup));
+    if (argc > 1 && std::string_view(argv[1]) == "--choose") return ask();
 
     blocks();
     for (const auto& page : {overview(), category(), command()})
