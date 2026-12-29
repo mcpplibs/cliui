@@ -371,6 +371,12 @@ UTest Rows__AColumnOfPathsIsNotBroken{"Rows.AColumnOfPathsIsNotBroken", [] {
     expect(eq(lines(ui::draw(rows, window(60))).size(), 2u));
 }};
 
+UTest Question__IsBrokenBetweenWords{"Question.IsBrokenBetweenWords", [] {
+    constexpr auto question = "Remove xim:fx@40.0.2 from SubOS default?";
+    expect(eq(ui::draw_question(question, "[y/N]", window(80)), std::string(" ⠕  Remove xim:fx@40.0.2 from SubOS default? [y/N] ")));
+    expect(eq(ui::draw_question(question, "[y/N]", window(40)), std::string(" ⠕  Remove xim:fx@40.0.2 from SubOS\n    default? [y/N] ")));
+}};
+
 // A name wider than its column ran past the window where another row of the column had a space in it.
 UTest Rows__AWordIsWholeWhereALineOfItsOwnHoldsIt{"Rows.AWordIsWholeWhereALineOfItsOwnHoldsIt", [] {
     const Rows rows{.columns = {{}, {.right = true, .rank = 1}, {Overflow::Wrap}},

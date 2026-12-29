@@ -122,6 +122,9 @@ void show(const Block& block, screen::Kind kind, screen::Stream stream = screen:
     screen::write(stream, kind, draw(block, screen::room(stream)));
 }
 
+// A question and what may be typed (`[y/N]`), the cursor left behind it.
+[[nodiscard]] std::string draw_question(std::string_view question, std::string_view answers, const Room& room);
+
 // A yes or no question with its default, on standard error: a question is not output. Nothing at the end of
 // input: nobody said anything, and it is not for the program to answer. Whether to ask at all is the
 // caller's (`mode::Readers::ask`).
@@ -565,12 +568,15 @@ std::string draw(const Rows& block, const Room& room) {
     return out;
 }
 
+std::string draw_question(std::string_view question, std::string_view answers, const Room& room) {
+    auto rows = line(lead(Mark::Next, room), {{std::string(question)}, {" "}, {std::string(answers), Role::Muted, false, true}}, room);
+    rows.back() = ' ';
+    return rows;
+}
+
 std::optional<bool> confirm(std::string_view question, bool default_yes) {
     using screen::Stream;
-    const auto room = screen::room(Stream::Err);
-    const std::string choice = default_yes ? " [Y/n] " : " [y/N] ";
-    screen::ask(Stream::Err, theme::paint(lead(Mark::Next, room), room.palette)
-                                 + theme::paint(Text{{std::string(question)}, {choice, Role::Muted}}, room.palette));
+    screen::ask(Stream::Err, draw_question(question, default_yes ? "[Y/n]" : "[y/N]", screen::room(Stream::Err)));
     const auto said = screen::answer();
     if (!said) return std::nullopt;
     if (said->empty()) return default_yes;
