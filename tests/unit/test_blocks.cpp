@@ -245,3 +245,72 @@ UTest Blocks__AWordStandsForTheMarkInPlainText{"Blocks.AWordStandsForTheMarkInPl
     expect(eq(plain[1], std::string("   from       @xlings/subos/default/xlings.toml")));
     expect(eq(draw(message, window(80)), draw(refusal(), window(80))));
 }};
+
+// Names before their descriptions, one of them much wider than the others (`Overflow::Reach`).
+const std::vector<Command> kWays{{"tool <command> -h", "a command's options and examples"},
+                                 {"tool --agent-skill-doc", "how an agent uses it; every command takes it"},
+                                 {"https://example.org/a/rather/long/way/to/the/documentation", "the documentation"},
+                                 {"tool --help --all", "3 more commands"}};
+
+UTest Reach__OneWideNameStandsBesideItsDescription{"Reach.OneWideNameStandsBesideItsDescription", [] {
+    const std::vector<std::string> expected{" ⠕  tool <command> -h        a command's options and examples",
+                                            " ⠕  tool --agent-skill-doc   how an agent uses it; every command takes it",
+                                            " ⠕  https://example.org/a/rather/long/way/to/the/documentation   the documentation",
+                                            " ⠕  tool --help --all        3 more commands"};
+    expect(eq(lines(ui::draw(std::span<const Command>(kWays), window(100))), expected));
+}};
+
+UTest Reach__WhereTheRowHasNoRoomItStandsUnderIt{"Reach.WhereTheRowHasNoRoomItStandsUnderIt", [] {
+    const std::vector<std::string> expected{" ⠕  tool <command> -h        a command's options and",
+                                            "                             examples",
+                                            " ⠕  tool --agent-skill-doc   how an agent uses it; every",
+                                            "                             command takes it",
+                                            " ⠕  https://example.org/a/rather/long/way/to/the/documentation",
+                                            "                             the documentation",
+                                            " ⠕  tool --help --all        3 more commands"};
+    expect(eq(lines(ui::draw(std::span<const Command>(kWays), window(60))), expected));
+}};
+
+UTest Reach__NamesThatAreWideAlikeAreAColumn{"Reach.NamesThatAreWideAlikeAreAColumn", [] {
+    const std::vector<Command> two{{"tool info acme.widget --agent-skill-doc", "how it is used"}, {"tool add acme.widget", "adds it"}};
+    const auto wide = lines(ui::draw(std::span<const Command>(two), window(80)));
+    expect(eq(wide.size(), 2u));
+    expect(eq(wide[0].find("how it"), wide[1].find("adds it")));
+    // One of two is not one of many: each has its purpose under it.
+    const std::vector<std::string> narrow{" ⠕  tool info acme.widget --agent-skill-doc", "    how it is used", " ⠕  tool add acme.widget", "    adds it"};
+    expect(eq(lines(ui::draw(std::span<const Command>(two), window(56))), narrow));
+}};
+
+UTest Reach__EveryWidthHoldsItsRows{"Reach.EveryWidthHoldsItsRows", [] {
+    const Rows options{.columns = {{Overflow::Reach}, {Overflow::Wrap}},
+                       .rows = {{.cells = {{{"-q, --quiet"}}, {{"Print results and errors only"}}}},
+                                {.cells = {{{"    --lock-wait <duration>"}}, {{"Wait this long for another program's lock"}}}},
+                                {.cells = {{{"    --reproducibility <strict|default|relaxed>"}}, {{"How fixed the inputs are"}}}},
+                                {.cells = {{{"-h, --help"}}, {{"Print help"}}}}},
+                       .hang = 2};
+    const auto said = words(ui::draw(options, window(200)));
+    for (int width = 34; width <= 200; ++width) {
+        const auto drawn = ui::draw(options, window(width));
+        expect(eq(words(drawn), said)) << width;
+        for (const auto& row : lines(drawn)) expect(prose::columns(row) <= width) << width << " [" << row << "]";
+    }
+}};
+
+UTest Rows__AColumnOnALineOfItsOwnHasNoName{"Rows.AColumnOnALineOfItsOwnHasNoName", [] {
+    const Rows rows{.columns = {{}, {}, {}}, .header = {"index", "state", "path"},
+                    .rows = {{.cells = {{{"xim"}}, {{"fresh"}}, {{"/home/user/.tool/registry/data/xim-pkgindex"}}}}}};
+    const std::vector<std::string> narrow{"    index  state", "    xim    fresh", "    /home/user/.tool/registry/data/xim-pkgindex"};
+    expect(eq(lines(ui::draw(rows, window(50))), narrow));
+    expect(ui::draw(rows, window(80)).starts_with("    index  state  path\n"));
+}};
+
+UTest Result__ItsRemarkStandsBesideItOrUnderIt{"Result.ItsRemarkStandsBesideItOrUnderIt", [] {
+    const ui::Result made{.mark = Mark::Done, .text = {{"Created app in ./app"}}, .remark = {{"git repository, branch main", prose::Role::Muted}}};
+    expect(eq(ui::draw(made, window(60)), std::string(" ⠢⠊ Created app in ./app   git repository, branch main\n")));
+    expect(eq(ui::draw(made, window(40)), std::string(" ⠢⠊ Created app in ./app\n    git repository, branch main\n")));
+}};
+
+UTest Fields__AShortListIsOneRow{"Fields.AShortListIsOneRow", [] {
+    const ui::Fields fields{.groups = {{{.label = "systems", .list = {{{"linux"}}, {{"macosx"}}, {{"windows"}}}}}}};
+    expect(eq(ui::draw(fields, window(60)), std::string("    systems   linux  macosx  windows\n")));
+}};

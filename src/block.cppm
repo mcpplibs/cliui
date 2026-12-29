@@ -26,6 +26,7 @@ struct Result {
     Mark mark { Mark::None };
     Text text;
     std::vector<Text> details;
+    Text remark {};                          // quiet, beside the sentence where the row holds both, else under it
 };
 
 // A label and its value, or its values. They stand in one column; in a narrow window, a value that does not
@@ -48,8 +49,10 @@ struct Fields {
 
 // Rows of one shape. A column that does not fit moves to a line of its own under the row, with those
 // after it, in every row alike. `Cut` is for a description that is given in full elsewhere; `Shorten` is cut
-// too, but takes a line of its own rather than be left out.
-enum class Overflow { Keep, Wrap, Cut, Shorten };
+// too, but takes a line of its own rather than be left out. `Reach` is for names before a description, where
+// a few are much wider than the others: the column has the width that takes the fewest rows, and what follows
+// a wider name stands under it, in its own column.
+enum class Overflow { Keep, Wrap, Cut, Shorten, Reach };
 struct Column {
     Overflow overflow { Overflow::Keep };
     bool right { false };
@@ -58,6 +61,7 @@ struct Row {
     std::vector<Text> cells;
     Mark mark { Mark::None };
     std::string heading;                     // a section's name instead of cells; its rows share the columns
+    bool across { false };                   // its one cell takes the whole row and no part in the columns
 };
 struct Rows {
     std::vector<Column> columns;
@@ -65,6 +69,7 @@ struct Rows {
     std::vector<Row> rows;
     std::string sign {};                     // of a list, one column wide: in plain text a row without a mark starts with it
     int hang { 0 };                          // how far a column that moved to a line of its own is set in
+    int gap { 2 };                           // between two columns
 };
 
 // A command to run, and what for.
@@ -88,8 +93,8 @@ struct Message {
 [[nodiscard]] std::string draw(const Rows& block, const Room& room);
 [[nodiscard]] std::string draw(const Message& block, const Room& room);
 
-// Commands in one column and their purposes in another, or each purpose under its command where a row has
-// no room for both. A command is never broken. `Mark::Next` puts its icon before each.
+// Commands in one column (`Overflow::Reach`) and their purposes in another, or each purpose under its command
+// where a row has no room for both. A command is never broken. `Mark::Next` puts its icon before each.
 [[nodiscard]] std::string draw(std::span<const Command> commands, const Room& room, Mark mark = Mark::Next);
 
 // The icon of `mark` with what brings the text to its column; spaces for none.
@@ -191,8 +196,18 @@ Text folded_(const Field& f, int width) {
     return row;
 }
 
-// All of a list in columns, which are read along the rows.
+// All of a list: one row where that holds it, else columns, which are read along the rows.
 std::vector<Text> columns_(std::span<const Text> list, int width) {
+    int whole = 0;
+    for (const auto& item : list) whole += prose::columns(item) + kGap;
+    if (width == 0 || whole - kGap <= width) {
+        Text row;
+        for (const auto& item : list) {
+            if (!row.empty()) row.append_range(spaces_(kGap));
+            row.append_range(item);
+        }
+        return {std::move(row)};
+    }
     int widest = 0;
     for (const auto& item : list) widest = std::max(widest, prose::columns(item));
     const auto across = static_cast<std::size_t>(width > 0 ? std::max((width + kGap) / (widest + kGap), 1) : static_cast<int>(list.size()));
@@ -230,6 +245,20 @@ std::string field_(const Field& f, int labels, const Room& room) {
         out += row_(std::exchange(head, spaces_(at)), room);
     }
     return out;
+}
+
+// The spaces a cell begins with.
+int set_in_(const Text& cell) {
+    const auto text = prose::plain(cell);
+    return static_cast<int>(std::min(text.find_first_not_of(' '), text.size()));
+}
+
+// What the cells from `c` on take in one row.
+int rest_(const Row& row, std::size_t c, std::size_t n, int gap) {
+    int total = -gap;
+    for (; c < n && c < row.cells.size(); ++c)
+        if (const int width = prose::columns(row.cells[c]); width > 0) total += width + gap;
+    return total;
 }
 
 // A report's line keeps the columns its caller laid out: what does not fit goes on under its last column,
@@ -275,7 +304,15 @@ std::string draw_lines(Mark mark, std::string_view text, const Room& room, Role 
 }
 
 std::string draw(const Result& block, const Room& room) {
-    std::string out = line(lead(block.mark, room), block.text, room);
+    auto text = block.text;
+    const bool beside = !block.remark.empty() && (room.width == 0
+        || text_column(room) + prose::columns(text) + kLabelGap + prose::columns(block.remark) <= room.width);
+    if (beside) {
+        text.append_range(spaces_(kLabelGap));
+        text.append_range(block.remark);
+    }
+    std::string out = line(lead(block.mark, room), text, room);
+    if (!beside && !block.remark.empty()) out += line(lead(Mark::None, room), block.remark, room);
     for (const auto& detail : block.details) out += line(lead(Mark::None, room), detail, room);
     return out;
 }
@@ -297,28 +334,13 @@ std::string draw(const Fields& block, const Room& room) {
 }
 
 std::string draw(std::span<const Command> list, const Room& room, Mark mark) {
-    int commands = 0, purposes = 0;
-    for (const auto& [command, purpose] : list) {
-        if (!command.empty() && !purpose.empty()) commands = std::max(commands, prose::columns(command));
-        if (!command.empty()) purposes = std::max(purposes, prose::columns(purpose));
-    }
-    const bool beside = room.width == 0 || text_column(room) + commands + kLabelGap + purposes <= room.width;
     // Under a command with no icon to set it off, its purpose is set in.
-    const int under = mark == Mark::None ? kGap : 0;
-    std::string out;
+    Rows rows{.columns = {{Overflow::Reach}, {Overflow::Wrap}}, .hang = mark == Mark::None ? kGap : 0, .gap = kLabelGap};
     for (const auto& [command, purpose] : list) {
-        if (command.empty()) { out += line(lead(mark, room), prose::read(purpose), room); continue; }
-        Text text{{command, Role::Accent, false, true}};
-        if (beside && !purpose.empty())
-            text.append_range(Text{{std::string(static_cast<std::size_t>(commands - prose::columns(command) + kLabelGap), ' ')}, {purpose, Role::Muted}});
-        out += line(lead(mark, room), text, room);
-        if (!beside && !purpose.empty()) {
-            auto indent = lead(Mark::None, room);
-            indent.append_range(spaces_(under));
-            out += line(std::move(indent), {{purpose, Role::Muted}}, room, under);
-        }
+        if (command.empty()) rows.rows.push_back({.cells = {prose::read(purpose)}, .mark = mark, .across = true});
+        else rows.rows.push_back({.cells = {{{command, Role::Accent, false, true}}, {{purpose, Role::Muted}}}, .mark = mark});
     }
-    return out;
+    return draw(rows, room);
 }
 
 std::string draw(const Message& block, const Room& room) {
@@ -340,6 +362,51 @@ std::string draw(const Message& block, const Room& room) {
     return out + draw(std::span<const Command>(block.next), room, Mark::Next);
 }
 
+namespace {
+
+// How wide a column that reaches is, standing at `at`, and whether what follows a wider cell may stand beside it.
+struct Reach { int width { 0 }; bool beside { false }; };
+
+// The width that takes the fewest rows, with at most a third of the cells wider than it; of two that take as many
+// the wider, unless one cell alone makes it more than twice as wide. Nothing: what follows stands under every cell, for that takes fewer rows or there is no
+// room for it. `after` is the last column, `between` what the columns between the two take.
+std::optional<Reach> reach_(std::span<const Row> rows, std::size_t column, std::size_t after, int at, int between, const Rows& block, int limit) {
+    struct Pair { int name, text; const Text* cell; };
+    std::vector<Pair> pairs;
+    std::set<int> widths;
+    int widest = 0;
+    for (const auto& row : rows) {
+        if (!row.heading.empty() || row.across || column >= row.cells.size()) continue;
+        const Text* cell = after < row.cells.size() ? &row.cells[after] : nullptr;
+        pairs.push_back({prose::columns(row.cells[column]), cell ? prose::columns(*cell) : 0, cell});
+        widest = std::max(widest, pairs.back().text);
+        if (pairs.back().text > 0) widths.insert(pairs.back().name);
+    }
+    const auto lines = [](const Pair& p, int width) { return p.text == 0 ? 0 : static_cast<int>(prose::wrap(*p.cell, width, width).size()); };
+    const int stacked = limit == 0 ? 0 : std::max(limit - at - block.hang, 1);
+    int fewest = 0, before = 0, narrower = 0;
+    for (const auto& p : pairs) fewest += 1 + (limit == 0 ? 1 : lines(p, stacked));
+    std::optional<Reach> best;
+    for (const int width : widths) {
+        const int left = limit == 0 ? 0 : limit - at - width - block.gap - between;
+        if (limit > 0 && left < std::min(widest, kValue)) break;
+        const auto wider = static_cast<std::size_t>(std::ranges::count_if(pairs, [&](const Pair& p) { return p.name > width && p.text > 0; }));
+        before = std::exchange(narrower, width);
+        if (wider * 3 > pairs.size()) continue;   // many: then they are not the few
+        const bool beside = wider * 4 <= pairs.size();
+        int taken = 0;
+        for (const auto& p : pairs) {
+            const bool fits = beside && (limit == 0 || at + p.name + block.gap + between + p.text <= limit);
+            taken += p.text == 0 ? 1 : p.name <= width || fits ? std::max(p.name <= width ? lines(p, left) : 1, 1) : 1 + lines(p, left);
+        }
+        const bool alone = best && wider == 0 && width > before * 2 && std::ranges::count(pairs, width, &Pair::name) == 1;
+        if (taken < fewest || (taken == fewest && !alone)) { fewest = taken; best = Reach{width, beside}; }
+    }
+    return best;
+}
+
+}  // namespace
+
 std::string draw(const Rows& block, const Room& room) {
     const auto n = block.columns.size();
     std::vector<int> natural(n, 0);
@@ -351,7 +418,7 @@ std::string draw(const Rows& block, const Room& room) {
     }
     const auto& rows = named.empty() ? block.rows : named;
     for (const auto& row : rows)
-        for (std::size_t c = 0; c < n && c < row.cells.size(); ++c) natural[c] = std::max(natural[c], prose::columns(row.cells[c]));
+        for (std::size_t c = 0; !row.across && c < n && c < row.cells.size(); ++c) natural[c] = std::max(natural[c], prose::columns(row.cells[c]));
 
     // Where each column stands, the same in every row: beside the one before it, or on a new line.
     struct Place { int line { 0 }, at { 0 }, width { 0 }; };
@@ -362,8 +429,20 @@ std::string draw(const Rows& block, const Room& room) {
     std::vector<Place> place(n);
     const int begin = signs ? 4 : text_at, moved = text_at + block.hang;
     int line = 0, at = begin, first = begin;   // `first`: where the line being filled began
+    std::optional<Reach> reach;
+    bool under = false;                        // the last column stands under the one that reaches
     for (std::size_t c = 0; c < n; ++c) {
         if (natural[c] == 0) continue;
+        if (under && c + 1 == n) { ++line; at = first = begin + block.hang; }
+        if (block.columns[c].overflow == Overflow::Reach && c + 1 < n) {
+            int between = 0;
+            for (auto m = c + 1; m + 1 < n; ++m) between += natural[m] > 0 ? natural[m] + block.gap : 0;
+            reach = reach_(rows, c, n - 1, at, between, block, limit);
+            under = !reach;
+            place[c] = {line, at, reach ? reach->width : limit == 0 ? natural[c] : std::min(natural[c], limit - at)};
+            at += place[c].width + block.gap;
+            continue;
+        }
         const int left = limit == 0 ? natural[c] : limit - at;
         if (block.columns[c].overflow == Overflow::Cut) {
             place[c] = {line, at, left >= std::min(natural[c], kDescription) ? std::min(natural[c], left) : 0};
@@ -373,11 +452,12 @@ std::string draw(const Rows& block, const Room& room) {
                         : block.columns[c].overflow == Overflow::Shorten ? std::min(natural[c], kDescription) : natural[c];
         if (left < least && at > first) { ++line; at = first = begin + block.hang; }
         place[c] = {line, at, limit == 0 ? natural[c] : std::min(natural[c], limit - at)};
-        at += place[c].width + kGap;
+        at += place[c].width + block.gap;
     }
 
     std::string out;
     for (const auto& row : rows) {
+        if (row.across) { out += cliui::line(lead(row.mark, room), row.cells.front(), room); continue; }
         if (!row.heading.empty()) {
             if (!out.empty()) out += '\n';
             out += heading({{row.heading}}, room);
@@ -386,25 +466,38 @@ std::string draw(const Rows& block, const Room& room) {
         auto text = flush ? Text{} : lead(row.mark, room);
         if (signs && row.mark == Mark::None) text = {{"  " + block.sign + " "}};
         int on = 0, column = prose::columns(text);
-        bool wrote = false;
+        bool wrote = false, past = false;      // `past`: the cell before is wider than its column
         const auto end = [&] { if (wrote) out += row_(std::exchange(text, {}), room); wrote = false; };
         for (std::size_t c = 0; c < n && c < row.cells.size(); ++c) {
             const auto& p = place[c];
             const int width = prose::columns(row.cells[c]);
-            if (p.width == 0 || width == 0) continue;
+            // A column on a line of its own needs no name: nothing stands above it.
+            if (p.width == 0 || width == 0 || (p.line > 0 && !named.empty() && &row == &named.front())) continue;
             if (p.line != on && wrote) { end(); text = spaces_(moved); column = moved; }
             on = p.line;
-            const int to = std::max(p.at + (block.columns[c].right ? p.width - width : 0), wrote ? column + kGap : column);
+            if (std::exchange(past, false) && !(reach->beside && (limit == 0 || column + block.gap + rest_(row, c, n, block.gap) <= limit))) {
+                end();
+                text = spaces_(p.at);
+                column = p.at;
+            }
+            const int to = std::max(p.at + (block.columns[c].right ? p.width - width : 0), wrote ? column + block.gap : column);
             text.append_range(spaces_(to - column));
             column = to;
             if (block.columns[c].overflow == Overflow::Cut || block.columns[c].overflow == Overflow::Shorten) {
                 const auto& cell = row.cells[c].front();
                 text.push_back({prose::elide(cell.text, p.width), cell.role, cell.strong});
                 column += std::min(width, p.width);
+            } else if (block.columns[c].overflow == Overflow::Reach && reach) {
+                text.append_range(row.cells[c]);
+                column += width;
+                past = width > p.width;
             } else {
-                auto parts = prose::wrap(row.cells[c], std::max(p.width, 1), std::max(p.width, 1));
+                const int most = to > p.at ? std::max(p.width, width) : p.width;
+                // A name that is set in goes on further in than it began.
+                const int set_in = block.columns[c].overflow == Overflow::Reach && width > most ? set_in_(row.cells[c]) + kGap : 0;
+                auto parts = prose::wrap(row.cells[c], std::max(most, 1), std::max(most - set_in, 1));
                 for (std::size_t i = 0; i < parts.size(); ++i) {
-                    if (i > 0) { wrote = true; end(); text = spaces_(p.at); column = p.at; }
+                    if (i > 0) { wrote = true; end(); text = spaces_(p.at + set_in); column = p.at + set_in; }
                     column += prose::columns(parts[i]);
                     text.append_range(parts[i]);
                 }

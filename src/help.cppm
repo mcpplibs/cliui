@@ -67,7 +67,7 @@ std::string draw(const Page& page, const Room& room) {
     }
     // One table for the page, so that the descriptions of every group stand under each other. The first
     // column is that of the headings beside their entries, and takes no room where there are none.
-    Rows table{.columns = {{Overflow::Keep}, {Overflow::Keep}, {Overflow::Keep}, {Overflow::Wrap}}, .hang = 2};
+    Rows table{.columns = {{Overflow::Keep}, {Overflow::Reach}, {Overflow::Keep}, {Overflow::Wrap}}, .hang = 2};
     const auto add = [&](const Group& group, std::string_view set_in) {
         if (group.entries.empty()) return;
         if (!page.beside && !group.heading.empty()) table.rows.push_back({.heading = group.heading});

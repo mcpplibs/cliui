@@ -82,9 +82,15 @@ after a `/` of a path that is wider than a row. A qualified name, a command and 
 never broken or shortened, even where they are wider than the window: they are copied from the screen. A word
 that has no place to break stays whole.
 
-**Overflow.** A column of `Rows` that does not fit moves to a line of its own, in every row alike. The value of
-a `Field` that does not fit beside its label stands under it. A column that is `Cut` or `Shorten` is shortened,
-which `…` says. The window's width is the only limit a row has; a window under 24 columns is drawn as 24.
+**Overflow.** A column of `Rows` that does not fit moves to a line of its own, in every row alike, and its name is
+not drawn. The value of a `Field` that does not fit beside its label stands under it, and so does the remark of a
+`Result` beside its sentence. A column that is `Cut` or `Shorten` is shortened, which `…` says. The window's width is
+the only limit a row has; a window under 24 columns is drawn as 24.
+
+**A few wide names.** Names before their descriptions, such as the options of a command, are a column that is `Reach`:
+it has the width that takes the fewest rows, and at most a third of the names are wider. A wider name has its
+description under it, in the column of the others; one among at least four has it beside itself where the row holds
+both. Where more names are wide, or the descriptions have no room, each description stands under its name.
 
 **Colour.** Each role has one meaning. A verdict colours its icon and not its sentence. Nothing is said by
 colour alone.
