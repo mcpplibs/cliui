@@ -21,7 +21,7 @@ enum class Stream { Out, Err };
 
 // Everything drawing a block depends on. The functions that draw read nothing else.
 struct Room {
-    int width { 0 };                              // columns a row may take: the window's; 0: no limit
+    int width { 0 };                              // columns a row may take: the window's but its last; 0: no limit
     int height { 0 };
     bool terminal { false };                      // a person reads it
     theme::Palette palette {};                    // how many colours, and which
@@ -214,7 +214,9 @@ Room room_(State& s, Stream stream) {
         return r;
     }
     const auto [columns, rows] = setup.size ? setup.size() : std::pair{80, 24};
-    r.width = setup.width.value_or(std::max(columns, kNarrowest));
+    // THE LAST COLUMN STAYS FREE: a row that reaches it is, for a Windows console, one that goes on in the next, and the two are put
+    // together where the window grows or the text is copied.
+    r.width = setup.width.value_or(std::max(columns - 1, kNarrowest));
     r.height = rows;
     r.palette = palette_(s, setup.depth);
     r.icons = setup.icons ? *setup.icons : setup.unicode ? theme::current().icons : glyph::Set::Ascii;

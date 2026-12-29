@@ -89,7 +89,7 @@ UTest Screen__TheRoomIsTheWindows{"Screen.TheRoomIsTheWindows", [] {
     begin(kPerson);
     const auto room = screen::room(Stream::Err);
     expect(room.terminal);
-    expect(eq(room.width, 80));
+    expect(eq(room.width, 79)) << "the last column of the window stays free";
     expect(eq(room.height, 24));
     expect(room.icons == glyph::Set::Line);
     screen::set_up({.readers = kPerson, .unicode = false, .width = 0});
@@ -171,7 +171,7 @@ UTest Screen__ARegionMayAskForARoom{"Screen.ARegionMayAskForARoom", [] {
     begin(kPerson);
     screen::live([](const screen::Room&, std::uint64_t) { return std::format("err is {} wide\n", screen::room(Stream::Err).width); },
                  std::chrono::milliseconds(0));
-    expect(eventually([] { return out().contains("err is 80 wide"); })) << out();
+    expect(eventually([] { return out().contains("err is 79 wide"); })) << out();
     screen::release();
 }};
 

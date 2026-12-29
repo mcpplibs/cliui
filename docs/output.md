@@ -88,8 +88,9 @@ greatest first, until what stays has the columns it wants (`least`); a column in
 well. What is left out is given where the one thing is shown, and in the plain text, which always has every column. A column
 without a rank that does not fit moves to a line of its own, in every row alike, and its name is not drawn. The value of a
 `Field` that does not fit beside its label stands under it, and so does the remark of a `Result` beside its sentence. A
-column that is `Cut` or `Shorten` is shortened, which `…` says. The window's width is the only limit a row has; a window
-under 24 columns is drawn as 24.
+column that is `Cut` or `Shorten` is shortened, which `…` says. The window's width is the only limit a row has: it leaves
+the last column free, because a Windows console takes a row that reaches it for one that goes on in the next. A window of
+fewer than 25 columns is drawn as 24.
 
 **A few wide names.** Names before their descriptions, such as the options of a command, are a column that is `Reach`:
 it has the width that takes the fewest rows, and at most a third of the names are wider. A wider name has its
