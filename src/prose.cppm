@@ -25,6 +25,7 @@ using Text = std::vector<Span>;
 // The columns `text` takes: SGR escapes take none, East Asian wide characters two.
 [[nodiscard]] int columns(std::string_view text);
 [[nodiscard]] int columns(const Text& text);
+[[nodiscard]] int widest_word(const Text& text, int most);   // of the words that take no more than `most` columns
 
 // The bytes of the character that starts `text`; 1 for a byte that starts none, 0 for no text.
 [[nodiscard]] std::size_t character(std::string_view text);
@@ -224,6 +225,13 @@ int columns(std::string_view text) {
         i += c.bytes;
     }
     return total;
+}
+
+int widest_word(const Text& text, int most) {
+    int widest = 0;
+    for (const auto& word : words_(text))
+        if (word.width <= most) widest = std::max(widest, word.width);
+    return widest;
 }
 
 int columns(const Text& text) {
