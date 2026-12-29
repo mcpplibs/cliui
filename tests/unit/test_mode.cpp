@@ -82,13 +82,18 @@ UTest Mode__TheColoursATerminalHas{"Mode.TheColoursATerminalHas", [] {
 }};
 
 UTest Mode__WhetherMoreThanAsciiIsShown{"Mode.WhetherMoreThanAsciiIsShown", [] {
-    const auto shows = [](std::map<std::string, std::string, std::less<>> set) { return screen::shows_unicode(environment(std::move(set))); };
+    const auto shows = [](std::map<std::string, std::string, std::less<>> set, bool windows = false) {
+        return screen::shows_unicode(environment(std::move(set)), windows);
+    };
     expect(shows({}));
     expect(shows({{"LANG", "zh_CN.UTF-8"}}));
     expect(shows({{"LANG", "en_US"}}));
     expect(!shows({{"LANG", "zh_CN.GBK"}}));
     expect(shows({{"LC_ALL", "C.utf8"}, {"LANG", "zh_CN.GBK"}}));
     expect(!shows({{"TERM", "linux"}, {"LANG", "en_US.UTF-8"}}));
+    // The console window of Windows, and the terminals that name themselves.
+    expect(!shows({}, true));
+    for (const std::string name : {"WT_SESSION", "TERM_PROGRAM", "ConEmuANSI", "TERM"}) expect(shows({{name, "x"}}, true)) << name;
 }};
 
 UTest Mode__AWidthStatedAsText{"Mode.AWidthStatedAsText", [] {

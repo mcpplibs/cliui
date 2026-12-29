@@ -105,9 +105,10 @@ The dot sets are braille patterns (U+2800 to U+28FF), whose East Asian width is 
 terminal. The lowest of the four rows of dots stays empty, so that the icons of two rows that follow each other
 do not touch.
 
-The set is the theme's unless the caller chooses one, and `ascii` where the locale's character set is not UTF-8
-or `TERM` is `linux`. Whether a font has the patterns cannot be asked: a terminal that shows boxes takes
-`ascii`.
+The set is the theme's unless the caller chooses one, and `ascii` where the locale's character set is not UTF-8,
+`TERM` is `linux`, or the terminal is the console window of Windows, whose font lacks the patterns: one that has
+them states `WT_SESSION`, `TERM_PROGRAM`, `ConEmuANSI` or `TERM`. Whether a font has the patterns cannot be asked:
+a terminal that shows boxes takes `ascii`.
 
 ## 5. The screen
 

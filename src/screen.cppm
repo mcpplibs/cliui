@@ -7,6 +7,7 @@
 export module mcpplibs.cliui.screen;
 
 import std;
+import mcpplibs.os.platform;
 import mcpplibs.os.terminal;
 export import mcpplibs.cliui.glyph;
 export import mcpplibs.cliui.prose;
@@ -63,8 +64,10 @@ void set_up(Setup setup);
 // person reads. `NO_COLOR` outranks both.
 [[nodiscard]] theme::Depth forced_depth(const mode::Environment& environment = mode::process_environment);
 
-// Whether the terminal shows more than ASCII, as far as the environment says.
-[[nodiscard]] bool shows_unicode(const mode::Environment& environment = mode::process_environment);
+// Whether the terminal shows more than ASCII, as far as the environment says. The console window of Windows
+// has a font without these icons; a terminal that shows them names itself, or states `TERM`.
+[[nodiscard]] bool shows_unicode(const mode::Environment& environment = mode::process_environment,
+                                 bool windows = os::host() == os::platform::windows);
 
 // What `COLORFGBG` says, rxvt's "fg;bg": 7 and 9 to 15 are light backgrounds. Nothing where it says nothing.
 [[nodiscard]] std::optional<theme::Background> background_of(const mode::Environment& environment = mode::process_environment);
@@ -365,9 +368,12 @@ theme::Depth forced_depth(const mode::Environment& environment) {
     return depth_of([&](std::string_view name) { return name == "TERM" ? std::nullopt : environment(name); });
 }
 
-bool shows_unicode(const mode::Environment& environment) {
+bool shows_unicode(const mode::Environment& environment, bool windows) {
     const auto value = [&](std::string_view name) { return environment(name).value_or(""); };
     if (value("TERM") == "linux") return false;   // the kernel's console: 512 glyphs, no braille
+    if (windows && std::ranges::all_of(std::array<std::string_view, 4>{"TERM", "WT_SESSION", "TERM_PROGRAM", "ConEmuANSI"},
+                                       [&](std::string_view name) { return value(name).empty(); }))
+        return false;
     for (const std::string_view name : {"LC_ALL", "LC_CTYPE", "LANG"}) {
         const auto locale = value(name);
         if (locale.empty()) continue;
