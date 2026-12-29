@@ -451,7 +451,11 @@ std::string draw(const Rows& block, const Room& room) {
             place[c] = {line, at, left >= std::min(natural[c], kDescription) ? std::min(natural[c], left) : 0};
             continue;
         }
-        const int least = block.columns[c].overflow == Overflow::Wrap ? std::min(natural[c], kValue)
+        // A column of paths is not broken where a line of its own holds each of them.
+        const bool words = block.columns[c].overflow == Overflow::Wrap && left < natural[c] && natural[c] <= limit - begin - block.hang
+            && std::ranges::any_of(rows, [&](const Row& row) { return !row.across && c < row.cells.size() && prose::columns(row.cells[c]) > left; })
+            && std::ranges::none_of(rows, [&](const Row& row) { return !row.across && c < row.cells.size() && prose::plain(row.cells[c]).contains(' '); });
+        const int least = block.columns[c].overflow == Overflow::Wrap && !words ? std::min(natural[c], kValue)
                         : block.columns[c].overflow == Overflow::Shorten ? std::min(natural[c], kDescription) : natural[c];
         if (left < least && at > first) { ++line; at = first = begin + block.hang; }
         place[c] = {line, at, limit == 0 ? natural[c] : std::min(natural[c], limit - at)};
@@ -462,7 +466,8 @@ std::string draw(const Rows& block, const Room& room) {
     for (const auto& row : rows) {
         if (row.across) { out += cliui::line(lead(row.mark, room), row.cells.front(), room); continue; }
         if (!row.heading.empty()) {
-            if (!out.empty()) out += '\n';
+            // The names of the columns stand over the first section, not apart from it.
+            if (!out.empty() && (named.empty() || &row != &named[1])) out += '\n';
             out += heading({{row.heading}}, room);
             continue;
         }

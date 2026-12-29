@@ -330,3 +330,18 @@ UTest Lines__WhatDoesNotFitGoesOnUnderItsLine{"Lines.WhatDoesNotFitGoesOnUnderIt
     expect(eq(lines(ui::draw_lines(Mark::None, "  abi=glibc  library=libstdc++  arch=x86_64  triple=x86_64-linux-gnu", window(50))),
               std::vector<std::string>{"      abi=glibc  library=libstdc++  arch=x86_64", "        triple=x86_64-linux-gnu"}));
 }};
+
+UTest Rows__TheNamesOfColumnsStandOverTheFirstSection{"Rows.TheNamesOfColumnsStandOverTheFirstSection", [] {
+    const Rows rows{.columns = {{}, {.right = true}}, .header = {"in MiB", "total"},
+                    .rows = {{.heading = "dev"}, {.cells = {{{"obj"}}, {{"12.4"}}}}, {.heading = "release"}, {.cells = {{{"obj"}}, {{"3.1"}}}}}};
+    expect(eq(lines(ui::draw(rows, window(60))),
+              std::vector<std::string>{"    in MiB  total", "    dev", "    obj      12.4", "", "    release", "    obj       3.1"}));
+}};
+
+UTest Rows__AColumnOfPathsIsNotBroken{"Rows.AColumnOfPathsIsNotBroken", [] {
+    const Rows rows{.columns = {{}, {}, {Overflow::Wrap}},
+                    .rows = {{.cells = {{{"default"}}, {{"3 packages"}}, {{"/home/user/.tool/subos/default"}}}}, {.cells = {{{"work"}}, {{"0 packages"}}, {{"/home/user/.tool/subos/work"}}}}}};
+    expect(eq(lines(ui::draw(rows, window(50))),
+              std::vector<std::string>{"    default  3 packages", "    /home/user/.tool/subos/default", "    work     0 packages", "    /home/user/.tool/subos/work"}));
+    expect(eq(lines(ui::draw(rows, window(60))).size(), 2u));
+}};
