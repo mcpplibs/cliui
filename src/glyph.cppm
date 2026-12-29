@@ -16,14 +16,11 @@ import std;
 export namespace mcpplibs::cliui::glyph {
 
 inline constexpr auto pending     = "\xe2\x97\x8b";   // ○ U+25CB
-inline constexpr auto downloading = "\xe2\x86\x93";   // ↓ U+2193
-inline constexpr auto extracting  = "\xe2\x96\xbe";   // ▾ U+25BE
-inline constexpr auto installing  = "\xe2\x8a\x95";   // ⊕ U+2295
+inline constexpr auto incoming    = "\xe2\x86\x93";   // ↓ U+2193, what is being fetched
 inline constexpr auto done        = "\xe2\x9c\x93";   // ✓ U+2713
 inline constexpr auto failed      = "\xe2\x9c\x97";   // ✗ U+2717
 inline constexpr auto info        = "\xe2\x80\xba";   // › U+203A
 inline constexpr auto arrow       = "\xe2\x96\xb8";   // ▸ U+25B8
-inline constexpr auto package     = "\xe2\x97\x86";   // ◆ U+25C6
 inline constexpr auto warn        = "\xe2\x9a\xa0";   // ⚠ U+26A0
 inline constexpr auto note        = "\xe2\x80\xa2";   // • U+2022
 inline constexpr auto bullet      = "\xc2\xb7";       // · U+00B7
@@ -65,7 +62,7 @@ inline constexpr std::array<std::string_view, 4> block_busy{"⠶⠤", "⠿⠶", 
         {"⠐⠂", "⠢⠔", "⠢⠊", "⠕⠅", "⠼⠧", "⠶ ", "⠕ "},
         {"⠤⠤", "⠶⠤", "⠿⠿", "⠕⠅", "⠼⠧", "⠶ ", "⠇ "},
         {"..", "->", "ok", "xx", "!!", "* ", "> "},
-        {pending, downloading, done, failed, warn, arrow, arrow},
+        {pending, incoming, done, failed, warn, arrow, arrow},
     }};
     return table[static_cast<std::size_t>(set)][static_cast<std::size_t>(what)];
 }

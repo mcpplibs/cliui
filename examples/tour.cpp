@@ -13,7 +13,7 @@ void blocks() {
     show(Result{.mark = Mark::Done, .text = prose::read("example:ninja@1.12.1 is installed")}, Kind::Result);
     show(Result{.mark = Mark::Warn, .text = prose::read("the index is a week old; `tool update` renews it")}, Kind::Result);
 
-    Rows rows{.columns = {{Overflow::Keep}, {Overflow::Keep}, {Overflow::Cut}}, .symbols = true};
+    Rows rows{.columns = {{Overflow::Keep}, {Overflow::Keep}, {Overflow::Cut}}, .sign = std::string(glyph::note)};
     rows.rows.push_back({.cells = {prose::qualified_name("example:glibc@2.44"), {{"inactive", Role::Muted}}, {{"the GNU C library"}}}});
     rows.rows.push_back({.cells = {prose::qualified_name("example:jq@1.8.2"), {{"declared", Role::Muted}}, {{"a command line JSON processor"}}},
                          .mark = Mark::Current});

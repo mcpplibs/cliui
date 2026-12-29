@@ -386,7 +386,7 @@ std::string Milestones::next(const Work& work) {
     };
     for (const auto& item : work.items) {
         if (item.state == State::Waiting) continue;
-        if (started_.insert(item.name).second) say(glyph::downloading, item, "");
+        if (started_.insert(item.name).second) say(glyph::incoming, item, "");
         if (item.state == State::Fetching || !ended_.insert(item.name).second) continue;
         if (item.state == State::Failed)
             out += std::format("    {} {}{}\n", glyph::failed, item.name, work.words.failed.empty() ? "" : "  " + work.words.failed);

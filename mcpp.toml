@@ -21,13 +21,18 @@ sources = ["src/*.cppm"]
 [features]
 default = []
 theme-json = { sources = ["src/feature/theme_json.cppm"] }
+# Help pages of a program declared with mcpplibs.cmdline (module mcpplibs.cliui.help.cmdline).
+cmdline = { sources = ["src/feature/help_cmdline.cppm"] }
 
 [feature-deps.theme-json]
 nlohmann.json = "3.12.0"
 
+[feature-deps.cmdline]
+mcpplibs.cmdline = ">=0.8.0, <0.9.0"
+
 # The system is asked through mcpplibs.os, which is openkal and only openkal.
 [dependencies]
-mcpplibs.os = "0.4.27"
+mcpplibs.os = ">=0.4.26, <0.5.0"
 
 # An ok image (`<arch>-openkal`) gets openkal's implementation from its platform.
 [target.'cfg(os = "openkal")']
@@ -42,7 +47,7 @@ mcpplibs.mtest = "0.11.6"
 [test]
 programs = "directory"
 discover = ["tests/**/*.cpp"]
-features = ["theme-json"]
+features = ["theme-json", "cmdline"]
 
 # The toolchain that also builds ok images.
 [toolchain]

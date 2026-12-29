@@ -63,7 +63,7 @@ struct Rows {
     std::vector<Column> columns;
     std::vector<std::string> header {};      // what each column has, where the values do not say it themselves
     std::vector<Row> rows;
-    bool symbols { false };                  // in plain text every row starts with the package symbol
+    std::string sign {};                     // of a list, one column wide: in plain text a row without a mark starts with it
     int hang { 0 };                          // how far a column that moved to a line of its own is set in
 };
 
@@ -347,12 +347,12 @@ std::string draw(const Rows& block, const Room& room) {
 
     // Where each column stands, the same in every row: beside the one before it, or on a new line.
     struct Place { int line { 0 }, at { 0 }, width { 0 }; };
-    const bool symbols = block.symbols && !room.terminal;
+    const bool signs = !block.sign.empty() && !room.terminal;
     // In plain text a table is for `grep '^name'` and `cut` as well: where no row has a mark there is nothing to stand beside.
-    const bool flush = !room.terminal && !named.empty() && !symbols && std::ranges::none_of(rows, [](const Row& row) { return row.mark != Mark::None || !row.heading.empty(); });
+    const bool flush = !room.terminal && !named.empty() && !signs && std::ranges::none_of(rows, [](const Row& row) { return row.mark != Mark::None || !row.heading.empty(); });
     const int limit = room.width, text_at = flush ? 0 : text_column(room);
     std::vector<Place> place(n);
-    const int begin = symbols ? 4 : text_at, moved = text_at + block.hang;
+    const int begin = signs ? 4 : text_at, moved = text_at + block.hang;
     int line = 0, at = begin, first = begin;   // `first`: where the line being filled began
     for (std::size_t c = 0; c < n; ++c) {
         if (natural[c] == 0) continue;
@@ -376,7 +376,7 @@ std::string draw(const Rows& block, const Room& room) {
             continue;
         }
         auto text = flush ? Text{} : lead(row.mark, room);
-        if (symbols && row.mark == Mark::None) text = {{std::string("  ") + glyph::package + " "}};
+        if (signs && row.mark == Mark::None) text = {{"  " + block.sign + " "}};
         int on = 0, column = prose::columns(text);
         bool wrote = false;
         const auto end = [&] { if (wrote) out += row_(std::exchange(text, {}), room); wrote = false; };

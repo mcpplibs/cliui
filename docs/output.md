@@ -51,12 +51,13 @@ purposes in another.
 
 A fact there are many of is a list: one row of it that counts the rest, or all of it in columns.
 
-A qualified name is shown one way wherever it is named: in `ns:name@version` the name stands out and what is
-around it is quiet. `prose::read` finds such names and what stands in backticks in a sentence.
+A qualified name is shown one way wherever it is named: in `ns:name@version` and in `name@1.2.3` the name stands out
+and what is around it is quiet. `prose::read` finds such names and what stands in backticks in a sentence.
 
 Rows have names over their columns where the values do not say what they are. The names are a row in the quiet
 colour, and there is none where there are no rows. In plain text such a table begins at column 0 where no row has a
-mark, so that a line can be found by its first word.
+mark, so that a line can be found by its first word. A list may have a sign (`Rows::sign`), which plain text shows
+before each row that has no mark.
 
 A command shows no title that repeats what was typed.
 
@@ -177,6 +178,10 @@ the commands to go on with. A part that is empty is not drawn. Every heading and
 One shape serves every depth of a tree: an overview of the categories with a few entries each, one category
 whole, one command. An overview that is to fit a window has its headings beside the entries (`beside`), where they
 take no row of their own.
+
+Where the commands are declared with mcpplibs.cmdline, the feature `cmdline` makes the page from the declaration: the
+command the words of the command line reach, its commands under their groups, what it takes, its examples, the related
+commands with what they do, and how to see what this level of help leaves out.
 
 The descriptions of a page stand in one column. In a narrow window they move under their syntax, set in by two
 columns. In plain text each entry is one line.

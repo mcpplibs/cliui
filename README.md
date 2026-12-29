@@ -2,7 +2,9 @@
 
 What a command-line program shows a person or an agent, in C++23 modules. Content is declared once and drawn
 in two forms: for a person's terminal, and as stable plain text for pipes, files and agents. The rules are
-[docs/output.md](docs/output.md). The library comes from [xlings](https://github.com/openxlings/xlings).
+[docs/output.md](docs/output.md). It draws [xlings](https://github.com/openxlings/xlings) and
+[mcpp](https://github.com/mcpp-community/mcpp), and knows nothing of either: every heading, sentence, sign and
+animation is the program's to name.
 
 ```cpp
 import std;
@@ -33,8 +35,15 @@ int main() {
 | `help` | a help page as data: an overview, a category, a command |
 | `progress` | a row for each item and one for all, or one line when an item starts and ends |
 
-`import mcpplibs.cliui;` has them all. The feature `theme-json` adds `mcpplibs.cliui.theme.json`, which reads a
-theme from a JSON document. The library has no words of its own: headings, sentences and labels are the caller's.
+`import mcpplibs.cliui;` has them all. Two features add a module each:
+
+| Feature | Module | What it has |
+|---|---|---|
+| `theme-json` | `mcpplibs.cliui.theme.json` | a theme read from a JSON document |
+| `cmdline` | `mcpplibs.cliui.help.cmdline` | the help pages of a program declared with [mcpplibs.cmdline](https://github.com/mcpplibs/cmdline) |
+
+What a program states once, in `screen::Setup`: who reads each stream, the colours and the background, the icons, a
+width, and, for a test or a program with a writer of its own, where text goes and where keys and answers come from.
 
 ## Build and test
 
