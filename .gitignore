@@ -1,0 +1,8 @@
+target/
+compile_commands.json
+mcpp.lock
+.mtest/
+.cache/
+# What `xlings install` makes here.
+.xlings/
+xlings.lock
