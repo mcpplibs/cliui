@@ -32,7 +32,8 @@ int main() {
 | `progress` | a row for each item and one for all, or one line when an item starts and ends |
 
 `import mcpplibs.cliui;` has them all. The feature `theme-json` adds `mcpplibs.cliui.theme.json`, which reads a
-theme from a JSON document. The library has no words of its own: headings, sentences and labels are the caller's.
+theme from a JSON document; `testing` adds `mcpplibs.cliui.testing`, a terminal for tests, which says what no person should be
+shown and gives the picture as SVG. The library has no words of its own: headings, sentences and labels are the caller's.
 
 ## Build and test
 

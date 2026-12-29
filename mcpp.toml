@@ -1,7 +1,7 @@
 [package]
 namespace   = "mcpplibs"
 name        = "cliui"
-version     = "0.1.0"
+version     = "0.1.1"
 description = "What a command-line program shows a person or an agent: blocks, help pages, progress, in two forms"
 license     = "Apache-2.0"
 authors     = ["mcpplibs"]
@@ -17,10 +17,12 @@ main = "examples/tour.cpp"
 [build]
 sources = ["src/*.cppm"]
 
-# A theme read from a JSON file (module mcpplibs.cliui.theme.json). The core reads no JSON.
+# theme-json: a theme read from a JSON file (module mcpplibs.cliui.theme.json). The core reads no JSON.
+# testing: what a person sees of a program's output, for its tests (module mcpplibs.cliui.testing).
 [features]
 default = []
 theme-json = { sources = ["src/feature/theme_json.cppm"] }
+testing    = { sources = ["src/feature/testing.cppm"] }
 
 [feature-deps.theme-json]
 nlohmann.json = "3.12.0"
@@ -42,7 +44,7 @@ mcpplibs.mtest = "0.11.6"
 [test]
 programs = "directory"
 discover = ["tests/**/*.cpp"]
-features = ["theme-json"]
+features = ["theme-json", "testing"]
 
 # The toolchain that also builds ok images.
 [toolchain]
