@@ -21,8 +21,8 @@ one of these holds:
 
 An agent changes what is drawn. Whether a question may be asked stays with what was declared.
 
-`NO_COLOR` and `TERM=dumb` take the colour away and nothing else. A width that the caller states holds for any
-destination; `0` is no limit.
+`NO_COLOR` and `TERM=dumb` take the colour away and nothing else. `CLICOLOR_FORCE` and `FORCE_COLOR` add it to plain
+text, whose layout stays. A width that the caller states holds for any destination; `0` is no limit.
 
 The plain text is stable: a script may match it. What a terminal shows is no interface.
 
@@ -156,7 +156,8 @@ more against `#1E1E1E` and `#FFFFFF`.
 
 A terminal takes 24-bit, 256, 16 or no colour. `COLORTERM` and `TERM` say which; where they say nothing it is
 24-bit. Among 256 a colour is the nearest one. Among 16 it is chosen by hue and lightness, so that red arrives
-as red and grey as grey.
+as red and grey as grey. Those 16 are the terminal's own colours, which stand on its background whichever it is; for
+more colours the background is asked for once, before the first of them (`Setup::background`).
 
 A theme file (feature `theme-json`) is a partial override: what it does not say is the base's.
 

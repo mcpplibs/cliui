@@ -99,6 +99,48 @@ UTest Screen__TheRoomIsTheWindows{"Screen.TheRoomIsTheWindows", [] {
     expect(eq(screen::room().width, 50)) << "a stated width holds for any destination";
 }};
 
+// A terminal answers in its own time, so it is asked when a colour is first wanted, and once.
+UTest Screen__TheBackgroundIsAskedOnce{"Screen.TheBackgroundIsAskedOnce", [] {
+    const auto asked = std::make_shared<int>(0);
+    const auto setup = [&](theme::Depth depth, mode::Readers readers) {
+        *asked = 0;
+        screen::set_up({.readers = readers, .depth = depth, .background = [asked] { ++*asked; return theme::Background::Light; }});
+    };
+    setup(theme::Depth::TrueColor, kPerson);
+    expect(eq(*asked, 0));
+    expect(screen::room().palette.colors == theme::current().light);
+    expect(screen::room(Stream::Err).palette.colors == theme::current().light);
+    expect(eq(*asked, 1));
+    for (const auto depth : {theme::Depth::None, theme::Depth::Ansi16}) {
+        setup(depth, kPerson);
+        (void)screen::room();
+        expect(eq(*asked, 0)) << "without colours, and with the terminal's own, it does not matter";
+    }
+    setup(theme::Depth::TrueColor, {});
+    (void)screen::room();
+    expect(eq(*asked, 0)) << "nobody reads";
+}};
+
+UTest Screen__ColoursAreForcedOnPlainText{"Screen.ColoursAreForcedOnPlainText", [] {
+    const auto depth = [](std::map<std::string, std::string, std::less<>> set) {
+        return screen::forced_depth([set = std::move(set)](std::string_view name) {
+            const auto it = set.find(name);
+            return it == set.end() ? std::nullopt : std::optional(it->second);
+        });
+    };
+    using theme::Depth;
+    expect(depth({}) == Depth::None);
+    expect(depth({{"CLICOLOR_FORCE", "1"}, {"TERM", "dumb"}}) == Depth::TrueColor) << "no terminal is asked";
+    expect(depth({{"FORCE_COLOR", "true"}}) == Depth::TrueColor);
+    expect(depth({{"FORCE_COLOR", "0"}}) == Depth::None);
+    expect(depth({{"FORCE_COLOR", "False"}}) == Depth::None);
+    expect(depth({{"FORCE_COLOR", "1"}, {"NO_COLOR", "1"}}) == Depth::None);
+    screen::set_up({.forced = Depth::Ansi16});
+    const auto room = screen::room();
+    expect(!room.terminal && room.width == 0);
+    expect(eq(theme::paint({{"here", prose::Role::Success}}, room.palette), std::string("\x1b[32mhere\x1b[0m")));
+}};
+
 UTest Screen__TheRegionStandsUnderWhatIsWritten{"Screen.TheRegionStandsUnderWhatIsWritten", [] {
     begin(kPerson);
     screen::live([](const screen::Room&, std::uint64_t) { return std::string("region\n"); }, std::chrono::milliseconds(0));

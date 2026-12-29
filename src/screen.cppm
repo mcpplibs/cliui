@@ -38,7 +38,9 @@ inline constexpr int kText = 4;
 struct Setup {
     mode::Readers readers {};
     theme::Depth depth { theme::Depth::None };    // of what a person reads
-    theme::Background background { theme::Background::Dark };
+    theme::Depth forced { theme::Depth::None };   // of plain text: whoever collects it draws colours (`CLICOLOR_FORCE`)
+    // Asked once, before the first drawing with colours: a terminal answers in its own time. None: dark.
+    std::function<theme::Background()> background {};
     bool unicode { true };                        // the terminal shows more than ASCII
     std::optional<glyph::Set> icons {};           // nullopt: the theme's, `ascii` without `unicode`
     std::optional<int> width {};                  // stated for this run, whatever the destination; 0: no limit
@@ -57,8 +59,15 @@ void set_up(Setup setup);
 // they say nothing, 24-bit.
 [[nodiscard]] theme::Depth depth_of(const mode::Environment& environment = mode::process_environment);
 
+// `CLICOLOR_FORCE` and `FORCE_COLOR`, to something other than empty, `0` and `false`: colours also where no
+// person reads. `NO_COLOR` outranks both.
+[[nodiscard]] theme::Depth forced_depth(const mode::Environment& environment = mode::process_environment);
+
 // Whether the terminal shows more than ASCII, as far as the environment says.
 [[nodiscard]] bool shows_unicode(const mode::Environment& environment = mode::process_environment);
+
+// What `COLORFGBG` says, rxvt's "fg;bg": 7 and 9 to 15 are light backgrounds. Nothing where it says nothing.
+[[nodiscard]] std::optional<theme::Background> background_of(const mode::Environment& environment = mode::process_environment);
 
 // A width given as text, as a variable or an option states it: `0` is no limit. Nothing for no number.
 [[nodiscard]] std::optional<int> width_of(std::string_view text);
@@ -133,6 +142,7 @@ constexpr auto kFrame = std::chrono::milliseconds(100);
 
 struct State {
     Setup setup;
+    std::optional<theme::Background> background;   // the answer to `setup.background`
     // Held apart: it is called without the lock, and keeps its place from one question to the next.
     std::shared_ptr<std::function<std::optional<std::string>()>> read;
     std::optional<Kind> before;          // the last block on the terminal
@@ -183,16 +193,27 @@ std::mutex& settings_() {
     return mutex;
 }
 
-Room room_(const State& s, Stream stream) {
+// Under the settings' lock. Colours of 16 are the terminal's own, on whichever background.
+theme::Palette palette_(State& s, theme::Depth depth) {
+    if (depth == theme::Depth::None) return {};
+    if (depth != theme::Depth::Ansi16 && !s.background) s.background = s.setup.background ? s.setup.background() : theme::Background::Dark;
+    return theme::palette(depth, s.background.value_or(theme::Background::Dark));
+}
+
+Room room_(State& s, Stream stream) {
     std::lock_guard guard(settings_());
     const auto& setup = s.setup;
     Room r;
     r.terminal = person_(s, stream);
-    if (!r.terminal) { r.width = setup.width.value_or(0); return r; }
+    if (!r.terminal) {
+        r.width = setup.width.value_or(0);
+        r.palette = palette_(s, setup.forced);
+        return r;
+    }
     const auto [columns, rows] = setup.size ? setup.size() : std::pair{80, 24};
     r.width = setup.width.value_or(std::max(columns, kNarrowest));
     r.height = rows;
-    r.palette = theme::palette(setup.depth, setup.background);
+    r.palette = palette_(s, setup.depth);
     r.icons = setup.icons ? *setup.icons : setup.unicode ? theme::current().icons : glyph::Set::Ascii;
     return r;
 }
@@ -317,6 +338,7 @@ void set_up(Setup setup) {
     std::lock_guard settings(settings_());
     s.read = setup.read ? std::make_shared<std::function<std::optional<std::string>()>>(std::move(setup.read)) : nullptr;
     s.setup = std::move(setup);
+    s.background.reset();
 }
 
 theme::Depth depth_of(const mode::Environment& environment) {
@@ -330,6 +352,17 @@ theme::Depth depth_of(const mode::Environment& environment) {
     if (term == "linux" || term == "ansi" || term.starts_with("vt") || term.ends_with("-16color")) return Depth::Ansi16;
     if (term.contains("256color")) return Depth::Ansi256;
     return Depth::TrueColor;
+}
+
+theme::Depth forced_depth(const mode::Environment& environment) {
+    using theme::Depth;
+    if (!environment("NO_COLOR").value_or("").empty()) return Depth::None;
+    const bool asked = std::ranges::any_of(std::array{"CLICOLOR_FORCE", "FORCE_COLOR"}, [&](std::string_view name) {
+        const auto said = lower_(environment(name).value_or(""));
+        return !said.empty() && said != "0" && said != "false";
+    });
+    if (!asked) return Depth::None;
+    return depth_of([&](std::string_view name) { return name == "TERM" ? std::nullopt : environment(name); });
 }
 
 bool shows_unicode(const mode::Environment& environment) {
@@ -346,6 +379,16 @@ bool shows_unicode(const mode::Environment& environment) {
     return true;
 }
 
+std::optional<theme::Background> background_of(const mode::Environment& environment) {
+    const auto said = environment("COLORFGBG");
+    if (!said) return std::nullopt;
+    const auto last = std::string_view(*said).substr(said->rfind(';') + 1);
+    int n = 0;
+    const auto [end, ec] = std::from_chars(last.data(), last.data() + last.size(), n);
+    if (ec != std::errc{} || end != last.data() + last.size() || n < 0 || n > 15) return std::nullopt;
+    return n == 7 || n >= 9 ? theme::Background::Light : theme::Background::Dark;
+}
+
 std::optional<int> width_of(std::string_view text) {
     int w = 0;
     const auto [end, ec] = std::from_chars(text.data(), text.data() + text.size(), w);
@@ -357,15 +400,9 @@ Setup detect(const mode::Declaration& declaration, const mode::Environment& envi
     Setup setup;
     setup.readers = mode::readers(mode::detect(declaration, environment));
     setup.depth = depth_of(environment);
+    setup.forced = forced_depth(environment);
     setup.unicode = shows_unicode(environment);
-    // `COLORFGBG` is rxvt's "fg;bg": 7 and 9 to 15 are light backgrounds.
-    if (const auto said = environment("COLORFGBG")) {
-        const auto bg = std::string_view(*said).substr(said->rfind(';') + 1);
-        int n = 0;
-        const auto [end, ec] = std::from_chars(bg.data(), bg.data() + bg.size(), n);
-        if (ec == std::errc{} && end == bg.data() + bg.size() && (n == 7 || (n >= 9 && n <= 15)))
-            setup.background = theme::Background::Light;
-    }
+    setup.background = [environment] { return background_of(environment).value_or(theme::Background::Dark); };
     setup.size = [] {
         namespace terminal = mcpplibs::os::terminal;
         auto size = terminal::size(terminal::stream::out);
