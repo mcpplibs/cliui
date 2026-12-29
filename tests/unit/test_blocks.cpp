@@ -172,13 +172,13 @@ UTest UiBlocks__ColourSaysNothingByItself{"UiBlocks.ColourSaysNothingByItself", 
     }
 }};
 
-// The values of a panel stand in one column; in a narrow window the ones that do not fit stand under
-// their label, and the others stay.
+// The values of a panel stand in one column; one that does not fit stands under its label, and the others
+// stay. In a window where most do not fit, every value stands under its label.
 UTest UiBlocks__AValueThatFitsStaysInItsColumn{"UiBlocks.AValueThatFitsStaysInItsColumn", [] {
-    const auto rows = lines(ui::draw(panel(), window(32)));
-    const auto has = [&](std::string_view row) { return std::ranges::contains(rows, row); };
-    expect(has("    status        stable")) << ui::draw(panel(), window(32));
-    expect(has("    description"));
+    const auto has = [&](int width, std::string_view row) { return std::ranges::contains(lines(ui::draw(panel(), window(width))), row); };
+    expect(has(44, "    status        stable")) << ui::draw(panel(), window(44));
+    expect(has(44, "    repo"));
+    expect(has(32, "    description") && has(32, "    status") && has(32, "      stable")) << ui::draw(panel(), window(32));
 }};
 
 // V133: what qualifies a value stands beside it where the row holds both, and whole under it where it does not.
@@ -281,6 +281,19 @@ UTest Reach__NamesThatAreWideAlikeAreAColumn{"Reach.NamesThatAreWideAlikeAreACol
     expect(eq(lines(ui::draw(std::span<const Command>(two), window(56))), narrow));
 }};
 
+// Names nearly alike: a few are wider, and one column for every description takes a row more at most.
+UTest Reach__NamesNearlyAlikeAreOneColumn{"Reach.NamesNearlyAlikeAreOneColumn", [] {
+    Rows commands{.columns = {{Overflow::Reach}, {Overflow::Wrap}}, .hang = 2};
+    for (std::string name : {"new <name>", "use <name>", "list", "remove <name>", "status", "start <name>", "stop <name>", "log <name>",
+                             "run [program]...", "upgrade <name>", "port <port> [here]", "at <node> <command>..."})
+        commands.rows.push_back({.cells = {{{name}}, {{name == "list" ? "|a longer sentence, which takes a second row at 80 only" : "|what the command does"}}}});
+    for (const int width : {60, 72, 80, 100, 120}) {
+        std::set<std::size_t> columns;
+        for (const auto& row : lines(ui::draw(commands, window(width))))
+            if (const auto at = row.find('|'); at != std::string::npos) columns.insert(at);
+        expect(eq(columns.size(), 1u)) << width << "\n" << ui::draw(commands, window(width));
+    }
+}};
 UTest Reach__EveryWidthHoldsItsRows{"Reach.EveryWidthHoldsItsRows", [] {
     const Rows options{.columns = {{Overflow::Reach}, {Overflow::Wrap}},
                        .rows = {{.cells = {{{"-q, --quiet"}}, {{"Print results and errors only"}}}},
