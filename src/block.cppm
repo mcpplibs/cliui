@@ -91,8 +91,8 @@ struct Message {
 [[nodiscard]] std::string draw(const Rows& block, const Room& room);
 [[nodiscard]] std::string draw(const Message& block, const Room& room);
 
-// Commands in one column and their purposes in another, or each purpose under its command where a row has
-// no room for both. A command is never broken. `Mark::Next` puts its icon before each.
+// Commands in one column and their purposes in another, where a long one goes on beneath itself; or each purpose under its
+// command, where the window has no room for a second column. A command is never broken. `Mark::Next` puts its icon before each.
 [[nodiscard]] std::string draw(std::span<const Command> commands, const Room& room, Mark mark = Mark::Next);
 
 // The icon of `mark` with what brings the text to its column; spaces for none.
@@ -297,16 +297,21 @@ std::string draw(std::span<const Command> list, const Room& room, Mark mark) {
         if (!command.empty() && !purpose.empty()) commands = std::max(commands, prose::columns(command));
         if (!command.empty()) purposes = std::max(purposes, prose::columns(purpose));
     }
-    const bool beside = room.width == 0 || text_column(room) + commands + kLabelGap + purposes <= room.width;
+    const bool beside = room.width == 0 || text_column(room) + commands + kLabelGap + std::min(purposes, kValue) <= room.width;
     // Under a command with no icon to set it off, its purpose is set in.
     const int under = mark == Mark::None ? kGap : 0;
     std::string out;
     for (const auto& [command, purpose] : list) {
         if (command.empty()) { out += line(lead(mark, room), prose::read(purpose), room); continue; }
-        Text text{{command, Role::Accent, false, true}};
-        if (beside && !purpose.empty())
-            text.append_range(Text{{std::string(static_cast<std::size_t>(commands - prose::columns(command) + kLabelGap), ' ')}, {purpose, Role::Muted}});
-        out += line(lead(mark, room), text, room);
+        Text text = lead(mark, room);
+        text.push_back({command, Role::Accent, false, true});
+        if (beside && !purpose.empty()) {
+            text.append_range(spaces_(commands - prose::columns(command) + kLabelGap));
+            const int at = prose::columns(text);
+            out += hung_(std::move(text), {{purpose, Role::Muted}}, at, room);
+            continue;
+        }
+        out += row_(std::move(text), room);
         if (!beside && !purpose.empty()) {
             auto indent = lead(Mark::None, room);
             indent.append_range(spaces_(under));

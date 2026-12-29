@@ -46,7 +46,8 @@ The first column of a row is empty, an icon stands in the next two, and text beg
 and with every icon set. In plain text it begins at column 3. A row that continues begins under the text it
 continues. What qualifies a value (where it is from, what it was before) stands after it in the quiet colour,
 and whole on the next row where this one does not hold both. Commands that follow stand in one column and their
-purposes in another.
+purposes in another, where a long one goes on beneath itself; each purpose stands under its command where the window
+leaves that column fewer than 24 columns.
 
 A fact there are many of is a list: one row of it that counts the rest, or all of it in columns.
 

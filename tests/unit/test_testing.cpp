@@ -99,3 +99,14 @@ UTest Help__APageIsReadInEveryWindow{"Help.APageIsReadInEveryWindow", [] {
         if (!beside) expect(text.contains("\n    Runs\n    run [program]...")) << width << ":\n" << text;
     }
 }};
+
+// A command is found at one glance, in a column of its own; what it is for goes on beneath itself.
+UTest UiBlocks__AListOfCommandsHasTwoColumns{"UiBlocks.AListOfCommandsHasTwoColumns", [] {
+    const std::vector<ui::Command> some{{"tool run -- make test", "a command, as a run"}, {"tool run --detach --time 30m -- make world", "it goes on by itself, for half an hour at most"}};
+    const auto at = [&](int width) { return ui::testing::shown(ui::draw(some, ui::testing::room(width), Mark::None), width).text(); };
+    expect(eq(at(80), std::string("    tool run -- make test                        a command, as a run\n"
+                                  "    tool run --detach --time 30m -- make world   it goes on by itself, for half\n"
+                                  "                                                 an hour at most\n"))) << at(80);
+    expect(eq(at(60), std::string("    tool run -- make test\n      a command, as a run\n    tool run --detach --time 30m -- make world\n      it goes on by itself, for half an hour at most\n"))) << at(60);
+    for (int width = 48; width <= 160; ++width) expect(ui::testing::shown(ui::draw(some, ui::testing::room(width)), width).faults().empty()) << width;
+}};
