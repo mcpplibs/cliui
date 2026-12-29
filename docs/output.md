@@ -41,6 +41,7 @@ The text of a block has no leading space and no symbol of its own. The mark give
 | `Rows` | rows of the same columns, each column with its way to overflow | lists, plans |
 | `Fields` | labels and values, in groups | what a thing is, settings, checks |
 | `Message` | a mark, a summary, facts, the next commands, remarks | a problem |
+| `Choice` | a question, options with a name and a remark, the one the cursor is on | one of several |
 
 The first column of a row is empty, an icon stands in the next two, and text begins at column 4, in every block
 and with every icon set. In plain text it begins at column 3. A row that continues begins under the text it
@@ -58,6 +59,18 @@ colour, and there is none where there are no rows. In plain text such a table be
 mark, so that a line can be found by its first word.
 
 A command shows no title that repeats what was typed.
+
+A `Message` may state a word for its mark, such as `error`. Plain text then begins with `error: ` at column 0, which
+is what programs search a log for. A terminal shows the mark.
+
+**A choice.** On a person's terminal the options are rows with a cursor. The arrows, `j` and `k` move it and go
+round at the ends, Page Up, Page Down, Home and End move it further, Enter chooses, and Esc, `q` and Ctrl-C leave
+with nothing chosen. Where there are more options than fit, at most fifteen rows around the cursor are shown, and
+under them which row of how many it is on. The rows are gone afterwards, and the caller says what was chosen.
+
+Where no cursor can move (standard output is redirected, or a program reads it) the options are numbered on
+standard error, and a question takes the number, the name, or an empty line for the option the choice began at. What
+names none is asked again. The end of input chooses nothing.
 
 ## 4. Text and icons
 
@@ -106,13 +119,17 @@ The writer adds it: no text brings its own.
 
 **The region that is drawn again** stands at the bottom, for progress and for what is waited on.
 
-- It appears after 300 ms and is composed ten times a second. An operation that ends sooner shows its result
-  only.
+- It appears after 300 ms and is composed ten times a second, and at once where the caller says that it changed
+  (`refresh`). An operation that ends sooner shows its result only.
 - A composed frame reaches the terminal as the rows that differ from the one before. A row that did not change
   gets no bytes, so what a person has selected in it stays selected. The region is erased and drawn again whole
   after other output, in a window whose size changed, and in one too low to reach its first row.
 - What is written meanwhile stands above it. At the end it is gone and the results remain.
 - The cursor stays visible, so an interrupted program leaves nothing to restore.
+
+**Questions** stand on standard error: they are not output. Keys are read one at a time (`presses`) with the terminal
+in the mode that gives them, for no longer than they are asked for; Ctrl-C is a key then, so the mode is restored on
+every way out.
 
 **Progress.**
 

@@ -80,6 +80,7 @@ struct Message {
     std::vector<Field> facts;
     std::vector<Command> next;
     std::vector<std::string> remarks;        // sentences about the whole of it
+    std::string word {};                     // what plain text says for the mark, such as `error`: programs look for it
 };
 
 [[nodiscard]] std::string draw(const Result& block, const Room& room);
@@ -315,7 +316,7 @@ std::string draw(std::span<const Command> list, const Room& room, Mark mark) {
 std::string draw(const Message& block, const Room& room) {
     const auto indent = lead(Mark::None, room);
     std::string out;
-    auto head = lead(block.mark, room);
+    auto head = block.word.empty() || room.terminal ? lead(block.mark, room) : Text{{block.word + ": "}};
     for (const auto part : std::views::split(block.summary, '\n')) {
         std::string_view text(part);
         const auto hang = static_cast<int>(std::min(text.find_first_not_of(' '), text.size()));

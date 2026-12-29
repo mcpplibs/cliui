@@ -12,6 +12,7 @@ export import mcpplibs.cliui.glyph;
 export import mcpplibs.cliui.prose;
 export import mcpplibs.cliui.theme;
 export import mcpplibs.cliui.mode;
+export import mcpplibs.cliui.keys;
 
 export namespace mcpplibs::cliui::screen {
 
@@ -44,6 +45,7 @@ struct Setup {
     std::function<std::pair<int, int>()> size {};                 // columns, rows; none: 80 by 24
     std::function<void(Stream, std::string_view)> write {};       // none: std::cout and std::cerr, flushed
     std::function<std::optional<std::string>()> read {};          // an answer's line; none: std::cin
+    std::function<std::optional<keys::Press>()> press {};         // a key; none: the terminal's
 };
 
 void set_up(Setup setup);
@@ -80,14 +82,20 @@ void ask(Stream stream, std::string_view text = {});
 // The line a person typed; nothing at the end of input.
 [[nodiscard]] std::optional<std::string> answer();
 
+// Each call waits for a key and returns it; nothing at the end of input. The terminal gives its keys as
+// they are pressed for as long as the function lives. Empty where there is no keyboard to read.
+[[nodiscard]] std::function<std::optional<keys::Press>()> presses();
+
 // ─── The region that is drawn again ────────────────────────
 //
-// `draw` gives its lines for a room and a tick (tenths of a second); it runs on the screen's own
-// thread, so it owns what it shows. The region appears once `delay` has passed, is composed ten times a
-// second, and stands under everything written meanwhile. Only a person's terminal has one. A composed
-// frame reaches the terminal as the rows that differ from the one before (`rewrite`).
+// `draw` gives its lines for a room and a tick (tenths of a second); it runs under the
+// screen's lock and owns what it shows. The region appears once `delay` has passed, is composed ten times a
+// second and by `refresh` at once, and stands under everything written meanwhile. Only a person's
+// terminal has one. A composed frame reaches the terminal as the rows that differ from the one before
+// (`rewrite`).
 using Draw = std::function<std::string(const Room&, std::uint64_t tick)>;
 void live(Draw draw, std::chrono::milliseconds delay = std::chrono::milliseconds(300));
+void refresh();
 void live_end();
 
 // The bytes that bring a region standing just above the cursor from `shown` to `frame`, both whole
@@ -453,7 +461,38 @@ std::optional<std::string> answer() {
     return line;
 }
 
+std::function<std::optional<keys::Press>()> presses() {
+    {
+        std::lock_guard guard(output_mutex());
+        if (const auto& press = state_().setup.press) return press;
+    }
+    auto opened = keys::Reader::open();
+    if (!opened) return {};
+    // Shared by the copies of the function: the last one gives the terminal back.
+    struct Keyboard {
+        keys::Reader reader;
+        std::deque<keys::Press> pressed;
+    };
+    return [keyboard = std::make_shared<Keyboard>(std::move(*opened))] -> std::optional<keys::Press> {
+        auto& [reader, pressed] = *keyboard;
+        while (pressed.empty()) {
+            const auto read = reader.read(std::chrono::hours(1));
+            if (!read) return std::nullopt;
+            pressed.append_range(*read);
+        }
+        const auto first = pressed.front();
+        pressed.pop_front();
+        return first;
+    };
+}
+
 void live(Draw draw, std::chrono::milliseconds delay) { live_(std::move(draw), delay, false); }
+
+void refresh() {
+    std::lock_guard guard(output_mutex());
+    auto& s = state_();
+    if (s.draw && Clock::now() >= s.due) put_(Stream::Out, redrawn_(s, room_(s, Stream::Out)));
+}
 
 void live_end() {
     std::lock_guard guard(output_mutex());

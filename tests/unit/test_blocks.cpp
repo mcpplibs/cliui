@@ -235,3 +235,13 @@ UTest UiBlocks__OffATerminalAPanelIsPlain{"UiBlocks.OffATerminalAPanelIsPlain", 
     for (const char c : drawn) expect(c != '\033');
     expect(drawn.contains("repo          https://github.com/ninja-build/ninja") || drawn.contains("repo         https://github.com/ninja-build/ninja")) << drawn;
 }};
+
+// A program that looks for `error:` in a log finds it; a person sees the mark.
+UTest Blocks__AWordStandsForTheMarkInPlainText{"Blocks.AWordStandsForTheMarkInPlainText", [] {
+    auto message = refusal();
+    message.word = "error";
+    const auto plain = lines(draw(message, screen::Room{}));
+    expect(eq(plain[0], std::string("error: ninja is 1.12.1 in this SubOS's declaration, so 9.9 would not run here")));
+    expect(eq(plain[1], std::string("   from       @xlings/subos/default/xlings.toml")));
+    expect(eq(draw(message, window(80)), draw(refusal(), window(80))));
+}};
