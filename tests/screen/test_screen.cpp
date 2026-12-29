@@ -1,0 +1,180 @@
+// The one writer (docs/output.md §5): the space between blocks, the region that is drawn again, questions.
+// What it writes goes into a string here; no terminal is asked and none is written to.
+import std;
+import mcpplibs.cliui;
+
+import mcpplibs.mtest;
+
+using namespace mcpplibs::mtest;
+using namespace mcpplibs::cliui;
+using screen::Kind;
+using screen::Stream;
+
+namespace {
+
+struct Seen {
+    std::string out, err;
+};
+
+Seen& seen() {
+    static Seen seen;
+    return seen;
+}
+
+// A screen that nothing has been written to, whose streams are read as `readers` says.
+void begin(mode::Readers readers, std::vector<std::optional<std::string>> answers = {}) {
+    screen::release();
+    screen::set_up({.readers = readers,
+                    .icons = glyph::Set::Line,
+                    .size = [] { return std::pair{80, 24}; },
+                    .write = [](Stream stream, std::string_view text) { (stream == Stream::Out ? seen().out : seen().err) += text; },
+                    .read = [answers = std::move(answers), at = std::size_t{0}]() mutable {
+                        return at < answers.size() ? answers[at++] : std::nullopt;
+                    }});
+    std::lock_guard guard(screen::output_mutex());
+    seen() = {};
+}
+
+std::string out() {
+    std::lock_guard guard(screen::output_mutex());
+    return seen().out;
+}
+
+bool eventually(const std::function<bool()>& is) {
+    for (const auto until = std::chrono::steady_clock::now() + std::chrono::seconds(20); std::chrono::steady_clock::now() < until;
+         std::this_thread::sleep_for(std::chrono::milliseconds(5)))
+        if (is()) return true;
+    return is();
+}
+
+constexpr mode::Readers kPerson{.out = true, .err = true, .ask = true};
+
+}  // namespace
+
+UTest Screen__AProgramGetsTheTextAsItIsGiven{"Screen.AProgramGetsTheTextAsItIsGiven", [] {
+    begin({});
+    screen::write(Stream::Out, Kind::Result, "one");
+    screen::write(Stream::Out, Kind::Rows, "two\nthree\n");
+    screen::write(Stream::Err, Kind::Message, "four\n");
+    screen::live([](const screen::Room&, std::uint64_t) { return std::string("region\n"); }, std::chrono::milliseconds(0));
+    screen::status("waiting");
+    std::this_thread::sleep_for(std::chrono::milliseconds(200));
+    screen::release();
+    expect(eq(out(), std::string("one\ntwo\nthree\n")));
+    expect(eq(seen().err, std::string("four\n")));
+    const auto room = screen::room();
+    expect(!room.terminal && room.width == 0 && room.palette.depth == theme::Depth::None && room.icons == glyph::Set::Symbols);
+}};
+
+UTest Screen__OneRowStandsAlone{"Screen.OneRowStandsAlone", [] {
+    begin(kPerson);
+    screen::write(Stream::Out, Kind::Result, "one");
+    screen::release();
+    expect(eq(out(), std::string("one\n")));
+}};
+
+// More than one row is set off from the prompts; the row that was alone moves down.
+UTest Screen__TheSpaceBetweenBlocks{"Screen.TheSpaceBetweenBlocks", [] {
+    begin(kPerson);
+    screen::write(Stream::Out, Kind::Result, "a");
+    screen::write(Stream::Out, Kind::Result, "b");
+    screen::write(Stream::Out, Kind::Detail, "c");
+    screen::write(Stream::Out, Kind::Rows, "d");
+    screen::write(Stream::Out, Kind::Total, "e");
+    screen::release();
+    expect(eq(out(), std::string("a\n" "\x1b[1A\r\x1b[J\na\n" "b\n" "c\n" "\nd\n" "\ne\n" "\n")));
+}};
+
+UTest Screen__TheRoomIsTheWindows{"Screen.TheRoomIsTheWindows", [] {
+    begin(kPerson);
+    const auto room = screen::room(Stream::Err);
+    expect(room.terminal);
+    expect(eq(room.width, 80));
+    expect(eq(room.height, 24));
+    expect(room.icons == glyph::Set::Line);
+    screen::set_up({.readers = kPerson, .unicode = false, .width = 0});
+    expect(eq(screen::room().width, 0));
+    expect(screen::room().icons == glyph::Set::Ascii);
+    screen::set_up({.width = 50});
+    expect(eq(screen::room().width, 50)) << "a stated width holds for any destination";
+}};
+
+UTest Screen__TheRegionStandsUnderWhatIsWritten{"Screen.TheRegionStandsUnderWhatIsWritten", [] {
+    begin(kPerson);
+    screen::live([](const screen::Room&, std::uint64_t) { return std::string("region\n"); }, std::chrono::milliseconds(0));
+    expect(fatal(eventually([] { return out().contains("region"); })));
+    screen::write(Stream::Out, Kind::Result, "above");
+    // Taken away, written over, drawn again under it.
+    expect(out().contains("\x1b[1A\r\x1b[Jabove\n")) << out();
+    expect(out().ends_with("region\n")) << out();
+    screen::live_end();
+    expect(out().ends_with("\x1b[J")) << out();
+    const auto ended = out();
+    std::this_thread::sleep_for(std::chrono::milliseconds(250));
+    expect(eq(out(), ended)) << "nothing draws after its end";
+    screen::release();
+}};
+
+UTest Screen__ARegionThatDoesNotChangeIsNotWritten{"Screen.ARegionThatDoesNotChangeIsNotWritten", [] {
+    begin(kPerson);
+    screen::live([](const screen::Room&, std::uint64_t) { return std::string("still\n"); }, std::chrono::milliseconds(0));
+    expect(fatal(eventually([] { return out().contains("still"); })));
+    const auto first = out();
+    std::this_thread::sleep_for(std::chrono::milliseconds(350));
+    expect(eq(out(), first));
+    screen::release();
+}};
+
+// What another writer put on the terminal is under the cursor: the region is not erased over it.
+UTest Screen__AfterAnotherWriterTheRegionIsDrawnBelow{"Screen.AfterAnotherWriterTheRegionIsDrawnBelow", [] {
+    begin(kPerson);
+    screen::live([](const screen::Room&, std::uint64_t) { return std::string("region\n"); }, std::chrono::milliseconds(0));
+    expect(fatal(eventually([] { return out().contains("region"); })));
+    {
+        std::lock_guard guard(screen::output_mutex());
+        seen().out += "a log line\n";
+        screen::wrote_elsewhere();
+    }
+    expect(eventually([] { return out().ends_with("region\n") && out().find("a log line") < out().rfind("region"); })) << out();
+    expect(!out().contains("\x1b[J")) << out();
+    screen::release();
+}};
+
+UTest Screen__AWaitEndsWithTheNextOutput{"Screen.AWaitEndsWithTheNextOutput", [] {
+    begin(kPerson);
+    screen::status("looking");
+    expect(fatal(eventually([] { return out().contains("looking"); })));
+    screen::write(Stream::Out, Kind::Result, "found");
+    expect(out().ends_with("\x1b[J" "found\n")) << out();
+    const auto ended = out();
+    std::this_thread::sleep_for(std::chrono::milliseconds(250));
+    expect(eq(out(), ended));
+    screen::release();
+}};
+
+UTest Screen__TheProgressOfARunIsShownInTheRegion{"Screen.TheProgressOfARunIsShownInTheRegion", [] {
+    begin(kPerson);
+    progress::Work work{.items = {{.name = "xim:one@1.0", .state = progress::Work::State::Fetching, .total = 100, .have = 50}}, .seconds = 1.0};
+    progress::show(work, std::make_shared<progress::Picture>());
+    expect(eventually([] { return out().contains("50%"); })) << out();
+    screen::release();
+}};
+
+UTest Screen__AQuestionAndItsAnswer{"Screen.AQuestionAndItsAnswer", [] {
+    begin(kPerson, {"y", "", "no", std::nullopt});
+    expect(confirm("remove it?", false) == std::optional(true));
+    expect(eq(seen().err, std::string("\n ⠕  remove it? [y/N] "))) << "a question is set off from what stood before";
+    expect(confirm("go on?", true) == std::optional(true));
+    expect(confirm("go on?", true) == std::optional(false));
+    expect(!confirm("go on?", true)) << "the end of input is not the default";
+    expect(eq(out(), std::string()));
+    screen::release();
+}};
+
+UTest Screen__NoRegionComesAfterClose{"Screen.NoRegionComesAfterClose", isolate{}, [] {
+    begin(kPerson);
+    screen::close();
+    screen::live([](const screen::Room&, std::uint64_t) { return std::string("region\n"); }, std::chrono::milliseconds(0));
+    std::this_thread::sleep_for(std::chrono::milliseconds(200));
+    expect(eq(out(), std::string()));
+}};
