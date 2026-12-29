@@ -83,14 +83,15 @@ after a `/` of a path that is wider than a row. A qualified name, a command and 
 never broken or shortened, even where they are wider than the window: they are copied from the screen. A word
 that has no place to break stays whole.
 
-**Overflow.** A list has one row for each thing. Where its columns do not fit, those that have a `rank` are left out, the
-greatest first, until what stays has the columns it wants (`least`); a column in which no row has anything is left out as
-well. What is left out is given where the one thing is shown, and in the plain text, which always has every column. A column
-without a rank that does not fit moves to a line of its own, in every row alike, and its name is not drawn. The value of a
-`Field` that does not fit beside its label stands under it, every value does where most of a block's do not fit, and so does the remark of a `Result` beside its sentence. A
-column that is `Cut` or `Shorten` is shortened, which `…` says. The window's width is the only limit a row has: it leaves
-the last column free, because a Windows console takes a row that reaches it for one that goes on in the next. A window of
-fewer than 25 columns is drawn as 24.
+**Overflow.** A list has one row for each thing. Where its columns do not fit, those that have a `rank` are left out,
+the greatest first, until what stays has the columns it wants (`least`); a column in which no row has anything is left
+out as well. What is left out is given where the one thing is shown, and in the plain text, which always has every
+column. A column without a rank that does not fit moves to a line of its own, in every row alike, and its name is not
+drawn; one that wraps does not fit where a word of it does not and that line would hold the word. The value of a `Field`
+that does not fit beside its label stands under it, every value does where most of a block's do not fit, and so does the
+remark of a `Result` beside its sentence. A column that is `Cut` or `Shorten` is shortened, which `…` says. The window's
+width is the only limit a row has: it leaves the last column free, because a Windows console takes a row that reaches it
+for one that goes on in the next. A window of fewer than 25 columns is drawn as 24.
 
 **A few wide names.** Names before their descriptions, such as the options of a command, are a column that is `Reach`:
 the descriptions stand in one column where that takes no more than two rows above the fewest; else it has the width that
