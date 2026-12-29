@@ -135,6 +135,9 @@ constexpr int kLabelGap = 3;        // between a label and its value
 constexpr int kValue = 24;          // a value that does not fit in a column under this stands under its label
 constexpr int kDescription = 12;    // a description cut to less says nothing
 
+// Text that says nothing takes no row and no room, also where it is a span with no characters in it.
+bool says_(const Text& text) { return prose::columns(text) > 0; }
+
 Text spaces_(int n) { return {{std::string(static_cast<std::size_t>(std::max(n, 0)), ' ')}}; }
 
 std::string row_(Text text, const Room& room) {
@@ -235,7 +238,7 @@ std::string field_(const Field& f, int labels, const Room& room) {
     else { out = hung_(std::move(head), {{f.label, Role::Muted}}, text, room); head = spaces_(at); }
     if (f.list.empty()) {
         const int both = at + prose::columns(f.value) + kLabelGap + prose::columns(f.remark);
-        if (f.remark.empty()) return out + hung_(std::move(head), f.value, at, room);
+        if (!says_(f.remark)) return out + hung_(std::move(head), f.value, at, room);
         if (room.width > 0 && both > room.width) return out + hung_(std::move(head), f.value, at, room) + hung_(spaces_(at), f.remark, at, room);
         auto value = f.value;
         value.append_range(spaces_(kLabelGap));
@@ -308,23 +311,23 @@ std::string draw_lines(Mark mark, std::string_view text, const Room& room, Role 
 
 std::string draw(const Result& block, const Room& room) {
     auto text = block.text;
-    const bool beside = !block.remark.empty() && (room.width == 0
+    const bool beside = says_(block.remark) && (room.width == 0
         || text_column(room) + prose::columns(text) + kLabelGap + prose::columns(block.remark) <= room.width);
     if (beside) {
         text.append_range(spaces_(kLabelGap));
         text.append_range(block.remark);
     }
     std::string out = line(lead(block.mark, room), text, room);
-    if (!beside && !block.remark.empty()) out += line(lead(Mark::None, room), block.remark, room);
-    for (const auto& detail : block.details) out += line(lead(Mark::None, room), detail, room);
+    if (!beside && says_(block.remark)) out += line(lead(Mark::None, room), block.remark, room);
+    for (const auto& detail : block.details | std::views::filter(says_)) out += line(lead(Mark::None, room), detail, room);
     return out;
 }
 
 std::string draw(const Fields& block, const Room& room) {
     const auto indent = lead(Mark::None, room);
     std::string out;
-    if (!block.title.empty()) out += heading(block.title, room);
-    if (!block.about.empty()) out += (out.empty() ? "" : "\n") + line(indent, block.about, room);
+    if (says_(block.title)) out += heading(block.title, room);
+    if (says_(block.about)) out += (out.empty() ? "" : "\n") + line(indent, block.about, room);
     int labels = 0;
     for (const auto& group : block.groups) labels = std::max(labels, labels_(group));
     if (!room.terminal) labels = std::max(labels, 12);
@@ -359,7 +362,7 @@ std::string draw(const Message& block, const Room& room) {
     }
     const int labels = labels_(block.facts);
     for (const auto& f : block.facts) out += field_(f, labels, room);
-    for (const auto& r : block.remarks) out += line(indent, {{r, Role::Muted}}, room);
+    for (const auto& r : block.remarks | std::views::filter([](const std::string& text) { return !text.empty(); })) out += line(indent, {{r, Role::Muted}}, room);
     // What to do about it stands apart from what is known.
     if (!block.next.empty() && !out.empty() && !(block.facts.empty() && block.remarks.empty())) out += '\n';
     return out + draw(std::span<const Command>(block.next), room, Mark::Next);

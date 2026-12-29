@@ -310,6 +310,18 @@ UTest Result__ItsRemarkStandsBesideItOrUnderIt{"Result.ItsRemarkStandsBesideItOr
     expect(eq(ui::draw(made, window(40)), std::string(" ⠢⠊ Created app in ./app\n    git repository, branch main\n")));
 }};
 
+// An empty remark took a row of its own where its value ended within three columns of the margin.
+UTest Blocks__NoWidthMakesARowOfNothing{"Blocks.NoWidthMakesARowOfNothing", [] {
+    const ui::Text nothing{{"", prose::Role::Muted}};
+    const ui::Fields fields{.title = nothing, .about = nothing,
+                            .groups = {{{.label = "home", .value = {{"/home/user/.tool"}}, .remark = nothing}, {.label = "version", .value = {{"2.1.0, linked"}}, .remark = nothing}}}};
+    const ui::Result made{.mark = Mark::Done, .text = {{"Created app in ./app"}}, .details = {nothing}, .remark = nothing};
+    const ui::Message told{.mark = Mark::Warn, .summary = "the index is old", .facts = {{.label = "index", .value = {{"/home/user/.tool"}}, .remark = nothing}}, .remarks = {""}};
+    for (int width = 0; width <= 120; ++width)
+        for (const auto& drawn : {ui::draw(fields, window(width)), ui::draw(made, window(width)), ui::draw(told, window(width))})
+            for (const auto& row : lines(drawn)) expect(row.find_first_not_of(' ') != row.npos) << width << "\n" << drawn;
+}};
+
 UTest Fields__AShortListIsOneRow{"Fields.AShortListIsOneRow", [] {
     const ui::Fields fields{.groups = {{{.label = "systems", .list = {{{"linux"}}, {{"macosx"}}, {{"windows"}}}}}}};
     expect(eq(ui::draw(fields, window(60)), std::string("    systems   linux  macosx  windows\n")));
