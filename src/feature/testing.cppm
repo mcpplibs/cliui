@@ -187,6 +187,10 @@ struct Terminal::State {
             case 'D': column = std::max(column - most, 0); return;
             case 'G': column = std::min(most, width) - 1; return;
             case 'H': row = top() + static_cast<std::size_t>(most) - 1, column = std::min(n.size() > 1 ? std::max(n[1], 1) : 1, width) - 1; line(); return;
+            case 'd': row = top() + static_cast<std::size_t>(most) - 1; line(); return;
+            case 'X':    // a Windows console says this, and the two above, of what its program wrote as spaces
+                for (int at = column; at < column + most && static_cast<std::size_t>(at) < line().size(); ++at) line()[static_cast<std::size_t>(at)] = {};
+                return;
             case 'K':
                 if (first == 0 && line().size() > static_cast<std::size_t>(column)) line().resize(static_cast<std::size_t>(column));
                 if (first == 2) line().clear();

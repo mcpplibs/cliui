@@ -34,6 +34,8 @@ UTest Testing__ATerminalHoldsWhatStandsThere{"Testing.ATerminalHoldsWhatStandsTh
     expect(eq(seen("one\r\ntwo\r\n", 20).text(), std::string("one\ntwo\n")));
     // What is written again takes the place of what stood there, and what is erased is gone.
     expect(eq(seen("\x1b[1mwaiting\x1b[0m\r\nbelow\r\n\x1b[2A\x1b[Kdone\x1b[2B\r", 20).text(), std::string("done\nbelow\n")));
+    // As a Windows console has it: a row by its number, and cells that are erased.
+    expect(eq(seen("one two three\x1b[2;1Hbelow\x1b[1d\x1b[5G\x1b[3X", 20).text(), std::string("one     three\nbelow\n")) && seen("a\x1b[4X", 20).faults().empty());
     expect(eq(seen("one\r\ntwo\r\nthree\x1b[1A\r\x1b[J", 20).text(), std::string("one\n")));
     expect(eq(seen("\xe4\xb8\xad\xe6\x96\x87 ok\r\n", 20).text(), std::string("\xe4\xb8\xad\xe6\x96\x87 ok\n")));
     // A title and a link's address stand in no row.
