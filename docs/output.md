@@ -87,14 +87,14 @@ that has no place to break stays whole.
 greatest first, until what stays has the columns it wants (`least`); a column in which no row has anything is left out as
 well. What is left out is given where the one thing is shown, and in the plain text, which always has every column. A column
 without a rank that does not fit moves to a line of its own, in every row alike, and its name is not drawn. The value of a
-`Field` that does not fit beside its label stands under it, and so does the remark of a `Result` beside its sentence. A
+`Field` that does not fit beside its label stands under it, every value does where most of a block's do not fit, and so does the remark of a `Result` beside its sentence. A
 column that is `Cut` or `Shorten` is shortened, which `…` says. The window's width is the only limit a row has: it leaves
 the last column free, because a Windows console takes a row that reaches it for one that goes on in the next. A window of
 fewer than 25 columns is drawn as 24.
 
 **A few wide names.** Names before their descriptions, such as the options of a command, are a column that is `Reach`:
-it has the width that takes the fewest rows, and at most a third of the names are wider. A wider name has its
-description under it, in the column of the others; one among at least four has it beside itself where the row holds
+the descriptions stand in one column where that takes no more than two rows above the fewest; else it has the width that
+takes the fewest rows, and at most a third of the names are wider. A wider name has its description under it, in the column of the others; one among at least four has it beside itself where the row holds
 both. Where more names are wide, or the descriptions have no room, each description stands under its name.
 
 **Colour.** Each role has one meaning. A verdict colours its icon and not its sentence. Nothing is said by

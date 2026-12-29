@@ -136,6 +136,7 @@ namespace {
 
 constexpr int kGap = 2;             // between two columns
 constexpr int kLabelGap = 3;        // between a label and its value
+constexpr int kFewRows = 2;         // that a list may take more, for its descriptions to stand in one column
 constexpr int kValue = 24;          // a value that does not fit in a column under this stands under its label
 constexpr int kDescription = 12;    // a description cut to less says nothing
 
@@ -228,14 +229,28 @@ std::vector<Text> columns_(std::span<const Text> list, int width) {
     return rows;
 }
 
-std::string field_(const Field& f, int labels, const Room& room) {
-    const int text = text_column(room), column = text + labels + (room.terminal ? kLabelGap : kGap);
-    const int left = room.width > 0 ? room.width - column : 0;
-    auto head = lead(f.mark, room);
+int value_column_(int labels, const Room& room) { return text_column(room) + labels + (room.terminal ? kLabelGap : kGap); }
+
+// Whether a value has room beside its label.
+bool beside_(const Field& f, int labels, const Room& room) {
+    if (room.width == 0) return true;
+    const int left = room.width - value_column_(labels, room);
     const Text first = f.list.empty() ? f.value : f.folded ? folded_(f, std::max(left, 1)) : f.list.front();
     // One word that its label leaves no room for, a path or an address, stands whole under the label where it can.
-    const bool word = !prose::plain(first).contains(' ') && prose::columns(first) <= room.width - text - kGap;
-    const bool beside = room.width == 0 || prose::columns(first) <= left || (left >= kValue && prose::widest(first) <= left && !word);
+    const bool word = !prose::plain(first).contains(' ') && prose::columns(first) <= room.width - text_column(room) - kGap;
+    return prose::columns(first) <= left || (left >= kValue && prose::widest(first) <= left && !word);
+}
+
+// A long value stands under its label, among others that stand beside theirs; where most are long, every value does.
+bool most_beside_(std::ranges::input_range auto&& fields, int labels, const Room& room) {
+    int under = 0, all = 0;
+    for (const Field& f : fields) { ++all; under += beside_(f, labels, room) ? 0 : 1; }
+    return under * 2 <= all;
+}
+
+std::string field_(const Field& f, int labels, bool beside, const Room& room) {
+    const int text = text_column(room), column = value_column_(labels, room);
+    auto head = lead(f.mark, room);
     const int at = beside ? column : text + kGap;
     std::string out;
     if (beside) head.push_back({prose::pad(f.label, column - text), Role::Muted});
@@ -335,10 +350,11 @@ std::string draw(const Fields& block, const Room& room) {
     int labels = 0;
     for (const auto& group : block.groups) labels = std::max(labels, labels_(group));
     if (!room.terminal) labels = std::max(labels, 12);
+    const bool some = most_beside_(block.groups | std::views::join, labels, room);
     for (const auto& group : block.groups) {
         if (group.empty()) continue;
         if (!out.empty()) out += '\n';
-        for (const auto& f : group) out += field_(f, labels, room);
+        for (const auto& f : group) out += field_(f, labels, some && beside_(f, labels, room), room);
     }
     return out;
 }
@@ -365,7 +381,8 @@ std::string draw(const Message& block, const Room& room) {
         out += line(std::exchange(head, indent), prose::read(text), room, hang);
     }
     const int labels = labels_(block.facts);
-    for (const auto& f : block.facts) out += field_(f, labels, room);
+    const bool some = most_beside_(block.facts, labels, room);
+    for (const auto& f : block.facts) out += field_(f, labels, some && beside_(f, labels, room), room);
     for (const auto& r : block.remarks | std::views::filter([](const std::string& text) { return !text.empty(); })) out += line(indent, {{r, Role::Muted}}, room);
     // What to do about it stands apart from what is known.
     if (!block.next.empty() && !out.empty() && !(block.facts.empty() && block.remarks.empty())) out += '\n';
@@ -410,7 +427,9 @@ std::optional<Reach> reach_(std::span<const Row> rows, std::size_t column, std::
             taken += p.text == 0 ? 1 : p.name <= width || fits ? std::max(p.name <= width ? lines(p, left) : 1, 1) : 1 + lines(p, left);
         }
         const bool alone = best && wider == 0 && width > before * 2 && std::ranges::count(pairs, width, &Pair::name) == 1;
-        if (taken < fewest || (taken == fewest && !alone)) { fewest = taken; best = Reach{width, beside}; }
+        // Names nearly alike stand in one column with every description beside them, where that takes no more than a few rows.
+        const int most = fewest + (wider == 0 && !alone ? kFewRows : 0);
+        if (taken < most || (taken == most && !alone)) { fewest = std::min(fewest, taken); best = Reach{width, beside}; }
     }
     return best;
 }
