@@ -32,7 +32,8 @@ public:
     // `keep_interrupt` Ctrl-C stays the system's and ends the program; else it is a key.
     [[nodiscard]] static std::optional<Reader> open(bool keep_interrupt = false);
 
-    // What was pressed within `timeout`; nothing at the end of input. An empty list: no key.
+    // What was pressed within `timeout`; nothing at the end of input. An empty list: no key. A Windows console
+    // is waited on without a bound: there it is the next key, whenever it comes.
     [[nodiscard]] std::optional<std::vector<Press>> read(std::chrono::milliseconds timeout);
     void close() { mode_ = {}; }
 
@@ -140,8 +141,14 @@ std::optional<Reader> Reader::open(bool keep_interrupt) {
 }
 
 std::optional<std::vector<Press>> Reader::read(std::chrono::milliseconds timeout) {
-    const auto more = [this](std::chrono::milliseconds wait) -> std::optional<bool> {
-        auto bytes = mcpplibs::os::stdio::read_input_for(wait, 256);
+    namespace stdio = mcpplibs::os::stdio;
+    bool bounded = true;
+    const auto more = [&](std::chrono::milliseconds wait) -> std::optional<bool> {
+        auto bytes = stdio::read_input_for(wait, 256);
+        if (!bytes && bytes.error().code == mcpplibs::os::errc::not_supported) {
+            bounded = false;
+            bytes = stdio::read_input(256).transform([](std::string text) { return std::optional(std::move(text)); });
+        }
         if (!bytes) return std::nullopt;
         if (!*bytes) return false;
         if ((*bytes)->empty()) return std::nullopt;
@@ -153,7 +160,8 @@ std::optional<std::vector<Press>> Reader::read(std::chrono::milliseconds timeout
     if (!*arrived) return std::vector<Press>{};
     auto pressed = decode(pending_);
     while (!pending_.empty()) {
-        const auto rest = more(kRest);
+        // Where a wait has no bound the rest is not waited for: a console gives a sequence whole.
+        const auto rest = bounded ? more(kRest) : std::optional(false);
         pressed.append_range(decode(pending_, !rest.value_or(false)));
     }
     return pressed;

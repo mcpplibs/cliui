@@ -48,8 +48,12 @@ mcpplibs.mtest = "0.11.6"
 
 [test]
 programs = "directory"
-discover = ["tests/**/*.cpp"]
+discover = ["tests/unit/*.cpp", "tests/screen/*.cpp"]
 features = ["theme-json", "cmdline", "testing"]
+
+# What only a console of Windows shows.
+[target.windows.test]
+discover = ["tests/windows/*.cpp"]
 
 # The toolchain that also builds ok images.
 [toolchain]
