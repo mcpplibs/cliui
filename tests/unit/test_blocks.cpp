@@ -392,6 +392,16 @@ UTest Compact__AListIsReadAThingToALineOrTwo{"Compact.AListIsReadAThingToALineOr
 }};
 
 // A finger held on a row takes the row: a command has one to itself.
+// A word that does not fit beside a name takes the text under it: the name of a host is not broken by the terminal.
+UTest Compact__AWordStaysWhole{"Compact.AWordStaysWhole", [] {
+    const std::string text = "xim, awesome not refreshed (no network: raw.githubusercontent.com did not answer in 10 s)";
+    for (const int width : {32, 36, 40, 48}) {
+        const auto drawn = ui::draw(ui::Rows{.columns = {{ui::Overflow::Reach}, {ui::Overflow::Wrap}}, .rows = {{.cells = {ui::Text{{"index"}}, ui::Text{{text}}}}}}, window(width));
+        expect(drawn.contains("raw.githubusercontent.com")) << drawn;
+        for (const auto part : std::views::split(drawn, '\n')) expect(le(prose::columns(std::string_view(part)), width)) << width << "\n" << drawn;
+    }
+}};
+
 UTest Compact__ACommandHasItsLineToItself{"Compact.ACommandHasItsLineToItself", [] {
     const std::vector<ui::Command> next{{"xlings update", "fetch the newest index"}, {"xlings install xim:a-name-as-long-as-this@2026.12.31.1", ""}};
     expect(eq(ui::draw(std::span(next), window(40)), std::string("    xlings update\n"

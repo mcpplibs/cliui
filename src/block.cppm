@@ -434,10 +434,13 @@ std::optional<Reach> reach_(std::span<const Row> rows, std::size_t column, std::
     const int stacked = limit == 0 ? 0 : std::max(limit - at - block.hang, 1);
     int fewest = 0, before = 0, narrower = 0;
     for (const auto& p : pairs) fewest += 1 + (limit == 0 ? 1 : lines(p, stacked));
+    // What the texts need beside a name: a few words of them, and their widest word whole.
+    int least = std::min(widest, limit < kCompact ? kBesideShort : kValue);
+    for (const auto& p : pairs) if (limit > 0 && p.cell) least = std::max(least, prose::widest_word(*p.cell, stacked));
     std::optional<Reach> best;
     for (const int width : widths) {
         const int left = limit == 0 ? 0 : limit - at - width - block.gap - between;
-        if (limit > 0 && left < std::min(widest, limit < kCompact ? kBesideShort : kValue)) break;
+        if (limit > 0 && left < least) break;
         const auto wider = static_cast<std::size_t>(std::ranges::count_if(pairs, [&](const Pair& p) { return p.name > width && p.text > 0; }));
         before = std::exchange(narrower, width);
         if (wider * 3 > pairs.size()) continue;   // many: then they are not the few
