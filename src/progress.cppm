@@ -29,6 +29,8 @@ struct Work {
         double total { 0 }, have { 0 };   // bytes; a total of 0 is not known
         std::string doing {};             // of a busy one: "extracting 40%"; of one that is fetched: from where
         bool cached { false };            // its file was here already: it is no part of what is fetched
+        // Since when its source is waited for. Said from two seconds on, while nothing has come.
+        std::optional<std::chrono::steady_clock::time_point> since {};
     };
     std::vector<Item> items {};
     double seconds { 0 };                 // the downloads have taken
@@ -161,7 +163,10 @@ std::string item_(const Work::Item& item, const Words& words, int names, const R
     if (item.state == State::Busy) say(item.doing.empty() ? words.busy : item.doing);
     if (item.state == State::Failed) say(words.failed);
     if (fetching && item.have > 0) say(item.total > 0 ? size_text(item.have, item.total) : size_text(item.have));
-    if (fetching && item.have <= 0) say(item.doing.empty() ? words.connecting : prose::fill(words.connecting_to, {item.doing}));
+    if (fetching && item.have <= 0) {
+        const auto waited = item.since ? std::chrono::duration_cast<std::chrono::seconds>(std::chrono::steady_clock::now() - *item.since).count() : 0;
+        say((item.doing.empty() ? words.connecting : prose::fill(words.connecting_to, {item.doing})) + (waited >= 2 ? std::format("  {} s", waited) : ""));
+    }
     while (!text.empty() && text.back().text.find_first_not_of(' ') == std::string::npos) text.pop_back();
     return theme::paint(text, room.palette) + "\n";
 }

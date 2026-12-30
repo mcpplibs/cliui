@@ -120,8 +120,9 @@ void live_end();
 // in it stays selected.
 [[nodiscard]] std::string rewrite(std::string_view shown, std::string_view frame);
 
-// One line of what is waited on: a region that the next output ends.
-void status(std::string text);
+// One line of what is waited on: a region that the next output ends. It says how long it has stood, or,
+// with `since`, how long ago that was.
+void status(std::string text, std::optional<std::chrono::steady_clock::time_point> since = {});
 
 // Before another program takes the terminal, and at the end: the region is gone, nothing draws, and what
 // was said is set off from what follows.
@@ -577,9 +578,10 @@ void live_end() {
     put_(Stream::Out, ended_(state_()));
 }
 
-void status(std::string text) {
-    live_([text = std::move(text)](const Room& r, std::uint64_t tick) {
-        const std::string elapsed = tick >= 30 ? std::format("  {} s", tick / 10) : "";
+void status(std::string text, std::optional<Clock::time_point> since) {
+    live_([text = std::move(text), since](const Room& r, std::uint64_t tick) {
+        const auto seconds = since ? std::chrono::duration_cast<std::chrono::seconds>(Clock::now() - *since).count() : static_cast<std::int64_t>(tick / 10);
+        const std::string elapsed = seconds >= (since ? 1 : 3) ? std::format("  {} s", seconds) : "";
         const auto shown = prose::elide(text, r.width - kText - 1 - prose::columns(elapsed));
         return theme::paint({{std::string(kMargin, ' ') + std::string(glyph::icon(r.icons, glyph::Icon::Busy, tick)), prose::Role::Accent},
                              {" " + shown}, {elapsed, prose::Role::Muted}}, r.palette);

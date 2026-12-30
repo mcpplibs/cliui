@@ -137,6 +137,18 @@ UTest ProgressOutput__ARowKeepsItsColumns{"ProgressOutput.ARowKeepsItsColumns", 
     expect(eq(fetched.find("38.1 MB") + 7, half.find("50%") + 3)) << "the size stands where the percentage did:\n" << half << "\n" << fetched;
 }};
 
+// A source that gives nothing is named with the time it has had, until something comes.
+UTest ProgressOutput__AWaitForASourceSaysHowLong{"ProgressOutput.AWaitForASourceSaysHowLong", [] {
+    const auto row = [&](int seconds, double have) {
+        return ui::draw({.items = {{.name = "xim:one@1.0", .state = State::Fetching, .total = 40e6, .have = have, .doing = "github.com",
+                                    .since = std::chrono::steady_clock::now() - std::chrono::seconds(seconds)}, {.name = "xim:two@1.0"}}, .words = english()},
+                        {.width = 100, .height = 24, .terminal = true}, {}, 0);
+    };
+    expect(row(5, 0).contains("connecting to github.com  5 s")) << row(5, 0);
+    expect(!row(1, 0).contains("github.com  ")) << row(1, 0);
+    expect(!row(5, 1e7).contains("github.com")) << row(5, 1e7);
+}};
+
 // The share that is fetched, which the picture is, never goes back.
 UTest ProgressOutput__TheWholeIsCountedInBytesOnceTheyAreKnown{"ProgressOutput.TheWholeIsCountedInBytesOnceTheyAreKnown", [] {
     ui::Work work{.items = {{.name = "a", .state = State::Fetched, .total = 30e6, .have = 30e6}, {.name = "b", .state = State::Fetching, .total = 10e6, .have = 0}}, .seconds = 1.0};

@@ -151,6 +151,8 @@ The writer adds it: no text brings its own.
   after other output, in a window whose size changed, and in one too low to reach its first row. In a window made narrower
   a row stands on as many rows as the terminal has broken it into; xterm and the kernel's console, which cut it, are known
   by `XTERM_VERSION` and `TERM=linux`.
+- What is waited on is one row, with the seconds it has stood or, where the caller states when its cause began, the
+  seconds since then (`status`).
 - What is written meanwhile stands above it. At the end it is gone and the results remain.
 - The cursor stays visible, so an interrupted program leaves nothing to restore.
 
@@ -161,7 +163,8 @@ every way out.
 **Progress.**
 
 - A row for each item (waiting, connecting, fetching, fetched, busy, done, failed), at most seven, and under
-  them one row for all of them. A row keeps its columns through every state.
+  them one row for all of them. A row keeps its columns through every state. One that has waited two seconds for its
+  source says for how long: `connecting to github.com  4 s`.
 - The row for all of them is a bar of twenty cells and its numbers:
   `⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⡇⠄⠄⠄⠄⠄⠄⠄⠄⠄  52%  3 of 5  39.4 / 75.4 MB  6.1 MB/s  6 s left`. A finished cell is `⣿`,
   the one the work is at `⡇`, a waiting one `⠄`; with `ascii` the bar is `#` and `-`. An animation may stand in

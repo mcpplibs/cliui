@@ -181,7 +181,7 @@ UTest Screen__ARegionInANarrowerWindowLeavesNothing{"Screen.ARegionInANarrowerWi
     for (const bool reflows : {true, false}) {
         const auto columns = std::make_shared<std::atomic<int>>(80);
         screen::release();
-        screen::set_up({.readers = kPerson, .icons = glyph::Set::Line, .reflows = reflows, .size = [columns] { return std::pair{columns->load(), 24}; },
+        screen::set_up({.readers = kPerson, .reflows = reflows, .icons = glyph::Set::Line, .size = [columns] { return std::pair{columns->load(), 24}; },
                         .write = [](Stream stream, std::string_view text) { (stream == Stream::Out ? seen().out : seen().err) += text; }});
         { std::lock_guard guard(screen::output_mutex()); seen() = {}; }
         const std::string row(70, 'x');
@@ -222,6 +222,13 @@ UTest Screen__AWaitEndsWithTheNextOutput{"Screen.AWaitEndsWithTheNextOutput", []
     const auto ended = out();
     std::this_thread::sleep_for(std::chrono::milliseconds(250));
     expect(eq(out(), ended));
+    screen::release();
+}};
+
+UTest Screen__AWaitSaysHowLongItsCauseHasLasted{"Screen.AWaitSaysHowLongItsCauseHasLasted", [] {
+    begin(kPerson);
+    screen::status("waiting for example.org", std::chrono::steady_clock::now() - std::chrono::seconds(7));
+    expect(eventually([] { return out().contains("waiting for example.org  7 s"); })) << out();
     screen::release();
 }};
 
