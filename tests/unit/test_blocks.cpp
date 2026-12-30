@@ -398,6 +398,9 @@ UTest Compact__ACommandHasItsLineToItself{"Compact.ACommandHasItsLineToItself", 
                                                                 "      fetch the newest index\n"
                                                                 "    xlings install xim:a-name-as-long-as-this@2026.12.31.1\n")));
     expect(ui::draw(std::span(next), window(80)).starts_with(" ⠕  xlings update"));
+    // And stands apart from the sentence it follows from, which no icon tells it from.
+    expect(eq(ui::draw(ui::Message{.mark = Mark::Failed, .summary = "it is not here", .next = {{"xlings list", ""}}}, window(40)),
+              std::string(" ⠕⠅ it is not here\n\n    xlings list\n")));
 }};
 
 UTest Question__IsBrokenBetweenWords{"Question.IsBrokenBetweenWords", [] {

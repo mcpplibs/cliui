@@ -150,6 +150,7 @@ constexpr int kLabelGap = 3;        // between a label and its value
 constexpr int kFewRows = 2;         // that a list may take more, for its descriptions to stand in one column
 constexpr int kValue = 24;          // a value that does not fit in a column under this stands under its label
 constexpr int kDescription = 12;    // a description cut to less says nothing
+constexpr int kBesideShort = 16;    // a description of a few words has room beside short names in a compact window
 
 // Text that says nothing takes no row and no room, also where it is a span with no characters in it.
 bool says_(const Text& text) { return prose::columns(text) > 0; }
@@ -405,7 +406,7 @@ std::string draw(const Message& block, const Room& room) {
     for (const auto& f : block.facts) out += field_(f, labels, some && beside_(f, labels, room), room);
     for (const auto& r : block.remarks | std::views::filter([](const std::string& text) { return !text.empty(); })) out += line(indent, {{r, Role::Muted}}, room);
     // What to do about it stands apart from what is known.
-    if (!block.next.empty() && !out.empty() && !(block.facts.empty() && block.remarks.empty())) out += '\n';
+    if (!block.next.empty() && !out.empty() && (compact(room) || !(block.facts.empty() && block.remarks.empty()))) out += '\n';
     return out + draw(std::span<const Command>(block.next), room, Mark::Next);
 }
 
@@ -436,7 +437,7 @@ std::optional<Reach> reach_(std::span<const Row> rows, std::size_t column, std::
     std::optional<Reach> best;
     for (const int width : widths) {
         const int left = limit == 0 ? 0 : limit - at - width - block.gap - between;
-        if (limit > 0 && left < std::min(widest, kValue)) break;
+        if (limit > 0 && left < std::min(widest, limit < kCompact ? kBesideShort : kValue)) break;
         const auto wider = static_cast<std::size_t>(std::ranges::count_if(pairs, [&](const Pair& p) { return p.name > width && p.text > 0; }));
         before = std::exchange(narrower, width);
         if (wider * 3 > pairs.size()) continue;   // many: then they are not the few
