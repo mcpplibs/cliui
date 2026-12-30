@@ -93,6 +93,15 @@ remark of a `Result` beside its sentence. A column that is `Cut` or `Shorten` is
 width is the only limit a row has: it leaves the last column free, because a Windows console takes a row that reaches it
 for one that goes on in the next. A window of fewer than 25 columns is drawn as 24.
 
+**Compact windows.** A window of fewer than 56 columns, a phone's or a pane, has no form of its own: the same blocks take
+the room there is (`compact`).
+
+- A thing in a list takes a line or two, its name first. What has no room beside the names stands on the second line, which
+  begins with whatever there is of it: no column is kept free for a value this row does not have. A `Cut` column that
+  would have fewer than 24 columns there has the second line, unless it states what it wants.
+- A command that is suggested has its line to itself, without an icon before it, and its purpose under it: a finger held on
+  the line takes the command. A command wider than the window is left to the terminal, which breaks it without a newline.
+
 **A few wide names.** Names before their descriptions, such as the options of a command, are a column that is `Reach`:
 the descriptions stand in one column where that takes no more than two rows above the fewest; else it has the width that
 takes the fewest rows, and at most a third of the names are wider. A wider name has its description under it, in the column of the others; one among at least four has it beside itself where the row holds
@@ -111,7 +120,7 @@ colour alone.
 | failed | `⠕⠅` | `⠕⠅` | `xx` | `✗` |
 | warning | `⠼⠧` | `⠼⠧` | `!!` | `⚠` |
 | the one in effect | `⠶` | `⠶` | `*` | `▸` |
-| a command to run | `⠕` | `⠇` | `>` | `▸` |
+| a command to run, but in a compact window | `⠕` | `⠇` | `>` | `▸` |
 
 The dot sets are braille patterns (U+2800 to U+28FF), whose East Asian width is N: one column in every
 terminal. The lowest of the four rows of dots stays empty, so that the icons of two rows that follow each other
@@ -134,10 +143,14 @@ The writer adds it: no text brings its own.
 **The region that is drawn again** stands at the bottom, for progress and for what is waited on.
 
 - It appears after 300 ms and is composed ten times a second, and at once where the caller says that it changed
-  (`refresh`). An operation that ends sooner shows its result only.
+  (`refresh`). An operation that ends sooner shows its result only. After a frame of more than 1 KB, or one that took more
+  than 20 ms, the next is composed after twice the time, up to half a second, until they are light again.
+- The rows of a run take no more than half of the window, those around them included.
 - A composed frame reaches the terminal as the rows that differ from the one before. A row that did not change
   gets no bytes, so what a person has selected in it stays selected. The region is erased and drawn again whole
-  after other output, in a window whose size changed, and in one too low to reach its first row.
+  after other output, in a window whose size changed, and in one too low to reach its first row. In a window made narrower
+  a row stands on as many rows as the terminal has broken it into; xterm and the kernel's console, which cut it, are known
+  by `XTERM_VERSION` and `TERM=linux`.
 - What is written meanwhile stands above it. At the end it is gone and the results remain.
 - The cursor stays visible, so an interrupted program leaves nothing to restore.
 

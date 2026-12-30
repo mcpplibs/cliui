@@ -314,7 +314,10 @@ std::string draw(const Work& work, const Room& room, std::span<const std::string
     std::string out;
     // One item is said by the row for all of them.
     if (work.items.size() > 1) {
-        const auto items = shown_(work, static_cast<std::size_t>(std::clamp(room.height - 7, 1, 7)));
+        // With the blank rows around it and the row for all of them, the region takes no more than half of the window: what was
+        // said before it stays in sight, also above a phone's keyboard.
+        constexpr int kAround = 3, kMost = 7;
+        const auto items = shown_(work, static_cast<std::size_t>(std::clamp(room.height / 2 - kAround, 1, kMost)));
         int names = 0;
         for (const auto& i : work.items) names = std::max(names, prose::columns(i.name));
         names = std::min(names, room.width - screen::kText - prose::columns(size_column("")));

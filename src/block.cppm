@@ -21,6 +21,10 @@ enum class Mark { None, Done, Failed, Warn, Current, Next };
 // The column text begins at; plain text has three spaces.
 [[nodiscard]] inline int text_column(const Room& room) { return room.terminal ? screen::kText : 3; }
 
+// A window this narrow is read a thing to a line or two: a phone's, or a pane beside another.
+inline constexpr int kCompact = 56;
+[[nodiscard]] inline bool compact(const Room& room) { return room.terminal && room.width > 0 && room.width < kCompact; }
+
 // What a command did, or one statement: a mark, a sentence, the lines under it.
 struct Result {
     Mark mark { Mark::None };
@@ -50,8 +54,9 @@ struct Fields {
 // Rows of one shape. Where they do not fit, the columns that have a `rank` are left out first, the greatest before the
 // others: a list is to be looked over, a thing to a row, and what is left out is given where the one thing is shown.
 // A column without a rank that does not fit moves to a line of its own under the row, with those after it, in every row
-// alike; so does a `Wrap` one too narrow for a word that such a line holds. `Cut` is for a description that is given in
-// full elsewhere; `Shorten` is cut too, but takes a line of its own rather than be left out. `Reach` is for names before
+// alike; so does a `Wrap` one too narrow for a word that such a line holds. What stands on a line of its own in a compact
+// window begins where the line does, whatever is left out before it. `Cut` is for a description that is given in full
+// elsewhere, and has a line of its own in a compact window that leaves it little; `Shorten` is cut too, but takes a line of its own rather than be left out. `Reach` is for names before
 // a description, where a few are much wider than the others: the column has the width that takes the fewest rows, and
 // what follows a wider name stands under it, in its own column.
 enum class Overflow { Keep, Wrap, Cut, Shorten, Reach };
@@ -59,7 +64,8 @@ struct Column {
     Overflow overflow { Overflow::Keep };
     bool right { false };
     int rank { 0 };                          // 0: never left out
-    int least { 0 };                         // the columns a `Wrap`, `Cut` or `Shorten` one wants; 0: as its kind has it
+    int least { 0 };                         // the columns a `Wrap`, `Cut` or `Shorten` one wants; 0: as its kind has it.
+                                             // A `Cut` one that states them stays in its row
 };
 struct Row {
     std::vector<Text> cells;
@@ -99,7 +105,8 @@ struct Message {
 
 // Commands in one column (`Overflow::Reach`) and their purposes in another, where a long one goes on beneath itself; or
 // each purpose under its command, where the window has no room for a second column. A command is never broken.
-// `Mark::Next` puts its icon before each.
+// `Mark::Next` puts its icon before each; in a compact window nothing stands on a command's line but the command, which a
+// finger held on it then takes whole.
 [[nodiscard]] std::string draw(std::span<const Command> commands, const Room& room, Mark mark = Mark::Next);
 
 // The icon of `mark` with what brings the text to its column; spaces for none.
@@ -364,6 +371,15 @@ std::string draw(const Fields& block, const Room& room) {
 }
 
 std::string draw(std::span<const Command> list, const Room& room, Mark mark) {
+    if (compact(room)) {
+        std::string out;
+        for (const auto& [command, purpose] : list) {
+            if (command.empty()) { out += line(lead(Mark::None, room), prose::read(purpose), room); continue; }
+            out += row_({{std::string(static_cast<std::size_t>(text_column(room)), ' ')}, {command, Role::Accent}}, room);
+            if (!purpose.empty()) out += line(lead(Mark::None, room), {{std::string(kGap, ' ')}, {purpose, Role::Muted}}, room, kGap);
+        }
+        return out;
+    }
     // Under a command with no icon to set it off, its purpose is set in.
     Rows rows{.columns = {{Overflow::Reach}, {Overflow::Wrap}}, .hang = mark == Mark::None ? kGap : 0, .gap = kLabelGap};
     for (const auto& [command, purpose] : list) {
@@ -486,14 +502,16 @@ std::string draw(const Rows& block, const Room& room) {
     // In plain text a table is for `grep '^name'` and `cut` as well: where no row has a mark there is nothing to stand beside.
     const bool flush = !room.terminal && !named.empty() && !signs && std::ranges::none_of(rows, [](const Row& row) { return row.mark != Mark::None || !row.heading.empty(); });
     const int limit = room.width, text_at = flush ? 0 : text_column(room);
+    const bool packed = compact(room);         // lines of their own are packed, and set in from the name they belong to
+    const int hang = packed ? std::max(block.hang, kGap) : block.hang;
     std::vector<Place> place(n);
-    const int begin = signs ? 4 : text_at, moved = text_at + block.hang;
+    const int begin = signs ? 4 : text_at, moved = text_at + hang;
     int line = 0, at = begin, first = begin;   // `first`: where the line being filled began
     std::optional<Reach> reach;
     bool under = false;                        // the last column stands under the one that reaches
     for (std::size_t c = 0; c < n; ++c) {
         if (natural[c] == 0) continue;
-        if (under && c + 1 == n) { ++line; at = first = begin + block.hang; }
+        if (under && c + 1 == n) { ++line; at = first = begin + hang; }
         if (block.columns[c].overflow == Overflow::Reach && c + 1 < n) {
             int between = 0;
             for (auto m = c + 1; m + 1 < n; ++m) between += natural[m] > 0 ? natural[m] + block.gap : 0;
@@ -505,10 +523,13 @@ std::string draw(const Rows& block, const Room& room) {
         }
         const int left = limit == 0 ? natural[c] : limit - at;
         if (block.columns[c].overflow == Overflow::Cut) {
+            const bool little = packed && block.columns[c].least == 0 && left < std::min(natural[c], kValue);
+            if (little && line == 0 && at > first) { ++line; at = first = begin + hang; }
+            if (little || (packed && line > 0)) { place[c] = {line, at, std::max(std::min(natural[c], limit - at), 0)}; continue; }
             place[c] = {line, at, left >= std::min(natural[c], kDescription) ? std::min(natural[c], left) : 0};
             continue;
         }
-        if (left < least(c) && at > first) { ++line; at = first = begin + block.hang; }
+        if (left < least(c) && at > first) { ++line; at = first = begin + hang; }
         place[c] = {line, at, limit == 0 ? natural[c] : std::min(natural[c], limit - at)};
         at += place[c].width + block.gap;
     }
@@ -539,24 +560,27 @@ std::string draw(const Rows& block, const Room& room) {
                 text = spaces_(p.at);
                 column = p.at;
             }
-            const int to = std::max(p.at + (block.columns[c].right ? p.width - width : 0), wrote ? column + block.gap : column);
+            const bool loose = packed && p.line > 0;
+            const int next = wrote ? column + block.gap : column;
+            const int to = loose ? next : std::max(p.at + (block.columns[c].right ? p.width - width : 0), next);
             text.append_range(spaces_(to - column));
             column = to;
             if (block.columns[c].overflow == Overflow::Cut || block.columns[c].overflow == Overflow::Shorten) {
                 const auto& cell = row.cells[c].front();
-                text.push_back({prose::elide(cell.text, p.width), cell.role, cell.strong});
-                column += std::min(width, p.width);
+                const int most = loose ? limit - column : p.width;
+                text.push_back({prose::elide(cell.text, most), cell.role, cell.strong});
+                column += std::min(width, most);
             } else if (block.columns[c].overflow == Overflow::Reach && reach) {
                 text.append_range(row.cells[c]);
                 column += width;
                 past = width > p.width;
             } else {
-                const int most = to > p.at ? std::max(p.width, width) : p.width;
+                const int most = loose ? limit - column : to > p.at ? std::max(p.width, width) : p.width;
                 // A name that is set in goes on further in than it began.
                 const int set_in = block.columns[c].overflow == Overflow::Reach && width > most ? set_in_(row.cells[c]) + kGap : 0;
                 auto parts = prose::wrap(row.cells[c], std::max(most, 1), std::max(most - set_in, 1));
                 for (std::size_t i = 0; i < parts.size(); ++i) {
-                    if (i > 0) { wrote = true; end(); text = spaces_(p.at + set_in); column = p.at + set_in; }
+                    if (i > 0) { wrote = true; end(); column = (loose ? moved : p.at) + set_in; text = spaces_(column); }
                     column += prose::columns(parts[i]);
                     text.append_range(parts[i]);
                 }

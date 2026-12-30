@@ -115,7 +115,8 @@ UTest ProgressOutput__TheRegionFitsTheWindow{"ProgressOutput.TheRegionFitsTheWin
             for (const std::string_view name : {"chomp", "stack", "ions", "bar", "plain"}) {
                 const screen::Room room{.width = width, .height = height, .terminal = true, .icons = set};
                 const auto drawn = ui::draw(work, room, picture(work, room, name), 7);
-                expect(le(std::ranges::count(drawn, '\n'), std::max(height - 1, 2))) << width << "x" << height << " " << name << "\n" << drawn;
+                // With the blank row above it no more than half of the window, where that holds an item at all.
+                expect(le(std::ranges::count(drawn, '\n') + 1, std::max(height / 2, 4))) << width << "x" << height << " " << name << "\n" << drawn;
                 for (const auto part : std::views::split(drawn, '\n'))
                     expect(le(prose::columns(std::string_view(part)), width)) << width << "x" << height << " " << name << ": " << std::string_view(part);
                 if (width >= 40) expect(drawn.contains("7 of 90")) << drawn;

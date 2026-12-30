@@ -1,5 +1,6 @@
-// A choice of one among several (docs/output.md §3): rows with a cursor on a person's terminal, and
-// numbered rows with a question for the number where a cursor cannot move.
+// A choice of one among several (docs/output.md §3): numbered rows with a cursor on a person's terminal, and with a
+// question for the number where a cursor cannot move. A number chooses as the arrows and Enter do: a phone's keyboard has
+// digits and may have no arrows.
 export module mcpplibs.cliui.choice;
 
 import std;
@@ -35,6 +36,7 @@ namespace mcpplibs::cliui {
 namespace {
 
 constexpr int kRows = 15;            // of options at most
+constexpr int kDescribed = 12;       // an option's text cut to less says nothing
 constexpr int kAround = 7;           // of a window's height, for what stands around them
 
 std::size_t shown_(const Choice& choice, const Room& room) {
@@ -56,6 +58,13 @@ std::size_t moved_(const Choice& choice, const keys::Press& press, std::size_t p
     return at;
 }
 
+// The number that `digit` goes on with, or begins; nothing where no option has it.
+std::optional<std::size_t> numbered_(const Choice& choice, std::size_t typed, std::size_t digit) {
+    for (const auto number : {typed * 10 + digit, digit})
+        if (number >= 1 && number <= choice.options.size()) return number;
+    return std::nullopt;
+}
+
 std::optional<std::size_t> by_cursor_(Choice choice, const std::function<std::optional<keys::Press>()>& press) {
     using keys::Key;
     // The region draws the copy it holds; the cursor is all that changes.
@@ -66,10 +75,20 @@ std::optional<std::size_t> by_cursor_(Choice choice, const std::function<std::op
     }, std::chrono::milliseconds(0));
     screen::refresh();
     std::optional<std::size_t> chosen;
+    std::size_t typed = 0;               // the number begun
     while (const auto pressed = press()) {
         if (pressed->key == Key::Escape || pressed->key == Key::Interrupt || pressed->character == U'q') break;
         if (pressed->key == Key::Enter) { chosen = choice.at; break; }
-        choice.at = moved_(choice, *pressed, shown_(choice, screen::room()));
+        const auto digit = pressed->character >= U'0' && pressed->character <= U'9' ? std::optional(static_cast<std::size_t>(pressed->character - U'0')) : std::nullopt;
+        if (const auto number = digit ? numbered_(choice, typed, *digit) : std::nullopt) {
+            choice.at = *number - 1;
+            typed = *number;
+            // No other option's number goes on from this one: it is meant.
+            if (typed * 10 > choice.options.size()) { chosen = choice.at; break; }
+        } else {
+            typed = 0;
+            choice.at = moved_(choice, *pressed, shown_(choice, screen::room()));
+        }
         *at = choice.at;
         screen::refresh();
     }
@@ -91,7 +110,7 @@ std::optional<std::size_t> named_(const Choice& choice, std::string_view said) {
 std::optional<std::size_t> by_number_(const Choice& choice) {
     using screen::Stream;
     const auto room = screen::room(Stream::Err);
-    Rows rows{.columns = {{.right = true}, {}, {Overflow::Cut}}};
+    Rows rows{.columns = {{.right = true}, {}, {.overflow = Overflow::Cut, .least = kDescribed}}};
     for (std::size_t i = 0; i < choice.options.size(); ++i)
         rows.rows.push_back({.cells = {{{std::to_string(i + 1), Role::Muted}}, {{choice.options[i].name}}, {{choice.options[i].text, Role::Muted}}}});
     screen::write(Stream::Err, screen::Kind::Rows, draw(rows, room));
@@ -113,11 +132,13 @@ std::string draw(const Choice& choice, const Room& room) {
     // The columns are those of all the options: they stay where they are while the window moves.
     int names = 0;
     for (const auto& option : choice.options) names = std::max(names, prose::columns(option.name));
-    Rows rows{.columns = {{Overflow::Shorten}, {Overflow::Cut}}};
+    Rows rows{.columns = {{.right = true}, {Overflow::Shorten}, {.overflow = Overflow::Cut, .least = kDescribed}}};
+    const auto digits = std::to_string(all).size();
     for (std::size_t i = first; i < first + count; ++i) {
         const auto& [name, text] = choice.options[i];
         const bool here = i == choice.at;
-        rows.rows.push_back({.cells = {{{prose::pad(name, names), here ? Role::Accent : Role::Plain, here}}, {{text, Role::Muted}}},
+        rows.rows.push_back({.cells = {{{std::format("{:>{}}", i + 1, digits), Role::Muted}},
+                                       {{prose::pad(name, names), here ? Role::Accent : Role::Plain, here}}, {{text, Role::Muted}}},
                              .mark = here ? Mark::Next : Mark::None});
     }
     const auto indent = lead(Mark::None, room);
