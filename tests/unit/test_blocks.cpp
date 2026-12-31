@@ -99,7 +99,9 @@ UTest UiBlocks__AWindowMovesWordsAndTakesNone{"UiBlocks.AWindowMovesWordsAndTake
         for (const auto& drawn : {ui::draw(refusal(), window(width)), ui::draw(panel(), window(width))})
             for (const auto& row : lines(drawn))
                 expect(prose::columns(row) <= width || stands_alone(row)) << width << ": " << row;
-        expect(eq(words(ui::draw(refusal(), window(width))), wide)) << "at " << width;
+        // In a compact window a command has its line to itself: the icon is not there.
+        const bool alone = ui::compact(window(width));
+        expect(eq(words(ui::draw(refusal(), window(width))), alone ? wide.substr(0, wide.rfind("⠕")) + wide.substr(wide.rfind("⠕") + std::string_view("⠕").size()) : wide)) << "at " << width;
         expect(eq(words(ui::draw(panel(), window(width))), wide_panel)) << "at " << width;
     }
 }};
@@ -312,7 +314,7 @@ UTest Reach__EveryWidthHoldsItsRows{"Reach.EveryWidthHoldsItsRows", [] {
 UTest Rows__AColumnOnALineOfItsOwnHasNoName{"Rows.AColumnOnALineOfItsOwnHasNoName", [] {
     const Rows rows{.columns = {{}, {}, {}}, .header = {"index", "state", "path"},
                     .rows = {{.cells = {{{"xim"}}, {{"fresh"}}, {{"/home/user/.tool/registry/data/xim-pkgindex"}}}}}};
-    const std::vector<std::string> narrow{"    index  state", "    xim    fresh", "    /home/user/.tool/registry/data/xim-pkgindex"};
+    const std::vector<std::string> narrow{"    index  state", "    xim    fresh", "      /home/user/.tool/registry/data/xim-pkgindex"};
     expect(eq(lines(ui::draw(rows, window(50))), narrow));
     expect(ui::draw(rows, window(80)).starts_with("    index  state  path\n"));
 }};
@@ -367,8 +369,48 @@ UTest Rows__AColumnOfPathsIsNotBroken{"Rows.AColumnOfPathsIsNotBroken", [] {
     const Rows rows{.columns = {{}, {}, {Overflow::Wrap}},
                     .rows = {{.cells = {{{"default"}}, {{"3 packages"}}, {{"/home/user/.tool/subos/default"}}}}, {.cells = {{{"work"}}, {{"0 packages"}}, {{"/home/user/.tool/subos/work"}}}}}};
     expect(eq(lines(ui::draw(rows, window(50))),
-              std::vector<std::string>{"    default  3 packages", "    /home/user/.tool/subos/default", "    work     0 packages", "    /home/user/.tool/subos/work"}));
+              std::vector<std::string>{"    default  3 packages", "      /home/user/.tool/subos/default", "    work     0 packages", "      /home/user/.tool/subos/work"}));
     expect(eq(lines(ui::draw(rows, window(60))).size(), 2u));
+}};
+
+// A phone's window (kCompact): a thing takes a line or two, its name first; what stands under it is packed.
+UTest Compact__AListIsReadAThingToALineOrTwo{"Compact.AListIsReadAThingToALineOrTwo", [] {
+    const auto row = [](std::string name, std::string state, std::string text) { return Row{.cells = {{{name}}, {{state}}, {{text}}}}; };
+    const Rows rows{.columns = {{}, {}, {Overflow::Cut}},
+                    .rows = {row("xim:bat@0.26.1", "declared", "A cat clone with syntax highlighting and Git integration"),
+                             row("xim:libjpeg-turbo@3.2.0", "", "High-speed JPEG codec library")}};
+    expect(eq(lines(ui::draw(rows, window(40))),
+              std::vector<std::string>{"    xim:bat@0.26.1           declared", "      A cat clone with syntax highlight…", "    xim:libjpeg-turbo@3.2.0", "      High-speed JPEG codec library"}));
+    expect(eq(lines(ui::draw(rows, window(36))),
+              std::vector<std::string>{"    xim:bat@0.26.1", "      declared  A cat clone with sy…", "    xim:libjpeg-turbo@3.2.0", "      High-speed JPEG codec library"}))
+        << "the state has no room beside the longest name";
+    expect(eq(lines(ui::draw(rows, window(100))).size(), 2u)) << "a wide one has a row for each";
+    const Rows found{.columns = {{}, {Overflow::Cut}}, .rows = {{.cells = {{{"xim:jq"}}, {{"Command-line JSON processor"}}}}, {.cells = {{{"xim:mcpp-ide"}}, {{"The IDE backend of mcpp projects"}}}}}};
+    expect(eq(lines(ui::draw(found, window(36))),
+              std::vector<std::string>{"    xim:jq", "      Command-line JSON processor", "    xim:mcpp-ide", "      The IDE backend of mcpp proje…"}));
+    expect(eq(lines(ui::draw(found, window(50))).front(), std::string("    xim:jq        Command-line JSON processor")));
+}};
+
+// A finger held on a row takes the row: a command has one to itself.
+// A word that does not fit beside a name takes the text under it: the name of a host is not broken by the terminal.
+UTest Compact__AWordStaysWhole{"Compact.AWordStaysWhole", [] {
+    const std::string text = "xim, awesome not refreshed (no network: raw.githubusercontent.com did not answer in 10 s)";
+    for (const int width : {32, 36, 40, 48}) {
+        const auto drawn = ui::draw(ui::Rows{.columns = {{ui::Overflow::Reach}, {ui::Overflow::Wrap}}, .rows = {{.cells = {ui::Text{{"index"}}, ui::Text{{text}}}}}}, window(width));
+        expect(drawn.contains("raw.githubusercontent.com")) << drawn;
+        for (const auto part : std::views::split(drawn, '\n')) expect(le(prose::columns(std::string_view(part)), width)) << width << "\n" << drawn;
+    }
+}};
+
+UTest Compact__ACommandHasItsLineToItself{"Compact.ACommandHasItsLineToItself", [] {
+    const std::vector<ui::Command> next{{"xlings update", "fetch the newest index"}, {"xlings install xim:a-name-as-long-as-this@2026.12.31.1", ""}};
+    expect(eq(ui::draw(std::span(next), window(40)), std::string("    xlings update\n"
+                                                                "      fetch the newest index\n"
+                                                                "    xlings install xim:a-name-as-long-as-this@2026.12.31.1\n")));
+    expect(ui::draw(std::span(next), window(80)).starts_with(" ⠕  xlings update"));
+    // And stands apart from the sentence it follows from, which no icon tells it from.
+    expect(eq(ui::draw(ui::Message{.mark = Mark::Failed, .summary = "it is not here", .next = {{"xlings list", ""}}}, window(40)),
+              std::string(" ⠕⠅ it is not here\n\n    xlings list\n")));
 }};
 
 UTest Question__IsBrokenBetweenWords{"Question.IsBrokenBetweenWords", [] {

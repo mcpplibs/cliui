@@ -29,6 +29,8 @@ struct Work {
         double total { 0 }, have { 0 };   // bytes; a total of 0 is not known
         std::string doing {};             // of a busy one: "extracting 40%"; of one that is fetched: from where
         bool cached { false };            // its file was here already: it is no part of what is fetched
+        // Since when its source is waited for. Said from two seconds on, while nothing has come.
+        std::optional<std::chrono::steady_clock::time_point> since {};
     };
     std::vector<Item> items {};
     double seconds { 0 };                 // the downloads have taken
@@ -161,7 +163,10 @@ std::string item_(const Work::Item& item, const Words& words, int names, const R
     if (item.state == State::Busy) say(item.doing.empty() ? words.busy : item.doing);
     if (item.state == State::Failed) say(words.failed);
     if (fetching && item.have > 0) say(item.total > 0 ? size_text(item.have, item.total) : size_text(item.have));
-    if (fetching && item.have <= 0) say(item.doing.empty() ? words.connecting : prose::fill(words.connecting_to, {item.doing}));
+    if (fetching && item.have <= 0) {
+        const auto waited = item.since ? std::chrono::duration_cast<std::chrono::seconds>(std::chrono::steady_clock::now() - *item.since).count() : 0;
+        say((item.doing.empty() ? words.connecting : prose::fill(words.connecting_to, {item.doing})) + (waited >= 2 ? std::format("  {} s", waited) : ""));
+    }
     while (!text.empty() && text.back().text.find_first_not_of(' ') == std::string::npos) text.pop_back();
     return theme::paint(text, room.palette) + "\n";
 }
@@ -314,7 +319,10 @@ std::string draw(const Work& work, const Room& room, std::span<const std::string
     std::string out;
     // One item is said by the row for all of them.
     if (work.items.size() > 1) {
-        const auto items = shown_(work, static_cast<std::size_t>(std::clamp(room.height - 7, 1, 7)));
+        // With the blank rows around it and the row for all of them, the region takes no more than half of the window: what was
+        // said before it stays in sight, also above a phone's keyboard.
+        constexpr int kAround = 3, kMost = 7;
+        const auto items = shown_(work, static_cast<std::size_t>(std::clamp(room.height / 2 - kAround, 1, kMost)));
         int names = 0;
         for (const auto& i : work.items) names = std::max(names, prose::columns(i.name));
         names = std::min(names, room.width - screen::kText - prose::columns(size_column("")));

@@ -43,6 +43,7 @@ struct Setup {
     // Asked once, before the first drawing with colours: a terminal answers in its own time. None: dark.
     std::function<theme::Background()> background {};
     bool unicode { true };                        // the terminal shows more than ASCII
+    bool reflows { true };                        // a row wider than a window that was made narrower goes on in the next
     std::optional<glyph::Set> icons {};           // nullopt: the theme's, `ascii` without `unicode`
     std::optional<int> width {};                  // stated for this run, whatever the destination; 0: no limit
     std::function<std::pair<int, int>()> size {};                 // columns, rows; none: 80 by 24
@@ -68,6 +69,10 @@ void set_up(Setup setup);
 // has a font without these icons; a terminal that shows them names itself, or states `TERM`.
 [[nodiscard]] bool shows_unicode(const mode::Environment& environment = mode::process_environment,
                                  bool windows = os::host() == os::platform::windows);
+
+// Whether the terminal breaks the rows that stand there anew when its window is made narrower, as they do but for xterm and
+// the kernel's console, which cut them.
+[[nodiscard]] bool reflows(const mode::Environment& environment = mode::process_environment);
 
 // What `COLORFGBG` says, rxvt's "fg;bg": 7 and 9 to 15 are light backgrounds. Nothing where it says nothing.
 [[nodiscard]] std::optional<theme::Background> background_of(const mode::Environment& environment = mode::process_environment);
@@ -115,8 +120,9 @@ void live_end();
 // in it stays selected.
 [[nodiscard]] std::string rewrite(std::string_view shown, std::string_view frame);
 
-// One line of what is waited on: a region that the next output ends.
-void status(std::string text);
+// One line of what is waited on: a region that the next output ends. It says how long it has stood, or,
+// with `since`, how long ago that was.
+void status(std::string text, std::optional<std::chrono::steady_clock::time_point> since = {});
 
 // Before another program takes the terminal, and at the end: the region is gone, nothing draws, and what
 // was said is set off from what follows.
@@ -141,7 +147,10 @@ namespace mcpplibs::cliui::screen {
 namespace {
 
 using Clock = std::chrono::steady_clock;
-constexpr auto kFrame = std::chrono::milliseconds(100);
+constexpr auto kFrame = std::chrono::milliseconds(100), kSlowest = std::chrono::milliseconds(500);
+// A frame that costs the terminal or this machine more is drawn half as often, down to twice a second.
+constexpr std::size_t kLight = 1024;
+constexpr auto kQuick = std::chrono::milliseconds(20);
 
 struct State {
     Setup setup;
@@ -223,12 +232,22 @@ Room room_(State& s, Stream stream) {
     return r;
 }
 
-// Takes the region off the terminal, where that is known to be possible: nobody else wrote since, and
-// no line of it is wider than the window is now (what a terminal does with those differs).
+// How many rows of the window `text`, whole lines, stands on: a line that a window made narrower has broken stands on
+// several where the terminal breaks it.
+std::ptrdiff_t rows_of_(const State& s, std::string_view text, const Room& r) {
+    if (r.width <= 0 || !s.setup.reflows) return std::ranges::count(text, '\n');
+    const int columns = r.width + 1;              // the last column, which nothing is written to, is there
+    std::ptrdiff_t rows = 0;
+    for (std::size_t end; (end = text.find('\n')) != std::string_view::npos; text.remove_prefix(end + 1))
+        rows += std::max(1, (prose::columns(text.substr(0, end)) + columns - 1) / columns);
+    return rows;
+}
+
+// Takes the region off the terminal, unless somebody else wrote since.
 std::string erased_(State& s, const Room& r) {
     const auto frame = std::exchange(s.shown, {});
-    if (frame.empty() || s.epoch != elsewhere_() || (r.width > 0 && s.widest > r.width)) return {};
-    return std::format("\x1b[{}A\r\x1b[J", std::ranges::count(frame, '\n'));
+    if (frame.empty() || s.epoch != elsewhere_()) return {};
+    return std::format("\x1b[{}A\r\x1b[J", rows_of_(s, frame, r));
 }
 
 // The blank line above the output, once it is known to be more than a row. The row that was alone is drawn
@@ -286,11 +305,20 @@ std::string redrawn_(State& s, const Room& r) {
 void tick_(std::stop_token stop) {
     auto& s = state_();
     std::unique_lock lock(output_mutex());
+    auto pause = kFrame;
     while (!stop.stop_requested()) {
-        if (!s.draw) { s.wake.wait(lock, stop, [&] { return static_cast<bool>(s.draw); }); continue; }
+        if (!s.draw) { pause = kFrame; s.wake.wait(lock, stop, [&] { return static_cast<bool>(s.draw); }); continue; }
+        const auto begun = Clock::now();
         const auto r = room_(s, Stream::Out);
-        if (Clock::now() >= s.due) put_(Stream::Out, redrawn_(s, r));
-        s.wake.wait_for(lock, stop, kFrame, [] { return false; });
+        std::size_t written = 0;
+        if (begun >= s.due) {
+            const auto frame = redrawn_(s, r);
+            written = frame.size();
+            put_(Stream::Out, frame);
+        }
+        const bool light = written <= kLight && Clock::now() - begun <= kQuick;
+        pause = light ? std::max(pause / 2, kFrame) : std::min(pause * 2, kSlowest);
+        s.wake.wait_for(lock, stop, pause, [] { return false; });
     }
 }
 
@@ -387,6 +415,11 @@ bool shows_unicode(const mode::Environment& environment, bool windows) {
     return true;
 }
 
+bool reflows(const mode::Environment& environment) {
+    const auto value = [&](std::string_view name) { return environment(name).value_or(""); };
+    return value("XTERM_VERSION").empty() && value("TERM") != "linux";
+}
+
 std::optional<theme::Background> background_of(const mode::Environment& environment) {
     const auto said = environment("COLORFGBG");
     if (!said) return std::nullopt;
@@ -410,6 +443,7 @@ Setup detect(const mode::Declaration& declaration, const mode::Environment& envi
     setup.depth = depth_of(environment);
     setup.forced = forced_depth(environment);
     setup.unicode = shows_unicode(environment);
+    setup.reflows = reflows(environment);
     setup.background = [environment] { return background_of(environment).value_or(theme::Background::Dark); };
     setup.size = [] {
         namespace terminal = mcpplibs::os::terminal;
@@ -544,9 +578,10 @@ void live_end() {
     put_(Stream::Out, ended_(state_()));
 }
 
-void status(std::string text) {
-    live_([text = std::move(text)](const Room& r, std::uint64_t tick) {
-        const std::string elapsed = tick >= 30 ? std::format("  {} s", tick / 10) : "";
+void status(std::string text, std::optional<Clock::time_point> since) {
+    live_([text = std::move(text), since](const Room& r, std::uint64_t tick) {
+        const auto seconds = since ? std::chrono::duration_cast<std::chrono::seconds>(Clock::now() - *since).count() : static_cast<std::int64_t>(tick / 10);
+        const std::string elapsed = seconds >= (since ? 1 : 3) ? std::format("  {} s", seconds) : "";
         const auto shown = prose::elide(text, r.width - kText - 1 - prose::columns(elapsed));
         return theme::paint({{std::string(kMargin, ' ') + std::string(glyph::icon(r.icons, glyph::Icon::Busy, tick)), prose::Role::Accent},
                              {" " + shown}, {elapsed, prose::Role::Muted}}, r.palette);

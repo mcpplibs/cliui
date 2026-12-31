@@ -176,6 +176,29 @@ UTest Screen__ARegionMayAskForARoom{"Screen.ARegionMayAskForARoom", [] {
 }};
 
 // What another writer put on the terminal is under the cursor: the region is not erased over it.
+// A phone that is turned: the rows that stood there are broken by the terminal, and all of them go.
+UTest Screen__ARegionInANarrowerWindowLeavesNothing{"Screen.ARegionInANarrowerWindowLeavesNothing", isolate{}, [] {
+    for (const bool reflows : {true, false}) {
+        const auto columns = std::make_shared<std::atomic<int>>(80);
+        screen::release();
+        screen::set_up({.readers = kPerson, .reflows = reflows, .icons = glyph::Set::Line, .size = [columns] { return std::pair{columns->load(), 24}; },
+                        .write = [](Stream stream, std::string_view text) { (stream == Stream::Out ? seen().out : seen().err) += text; }});
+        { std::lock_guard guard(screen::output_mutex()); seen() = {}; }
+        const std::string row(70, 'x');
+        screen::live([row](const screen::Room& room, std::uint64_t) { return room.width > 60 ? row + "\n" + row + "\nshort\n" : std::string("narrow\n"); }, std::chrono::milliseconds(0));
+        expect(fatal(eventually([&] { return out().contains("short"); })));
+        *columns = 40;
+        expect(fatal(eventually([&] { return out().contains("narrow"); })));
+        // Two rows of 70 stand on two each of 40; the third and the blank one above them, which is the region's, on one.
+        const auto drawn = out();
+        const auto erased = drawn.substr(drawn.find("short") + 5);
+        expect(erased.contains(std::format("\x1b[{}A\r\x1b[J", std::ranges::count(drawn.substr(0, drawn.find("short") + 6), '\n') - 1 + (reflows ? 2 : 0)))
+               || erased.contains(std::format("\x1b[{}A\r\x1b[J", std::ranges::count(drawn.substr(0, drawn.find("short") + 6), '\n') + (reflows ? 2 : 0)))) << reflows << drawn;
+        screen::live_end();
+    }
+    screen::release();
+}};
+
 UTest Screen__AfterAnotherWriterTheRegionIsDrawnBelow{"Screen.AfterAnotherWriterTheRegionIsDrawnBelow", [] {
     begin(kPerson);
     screen::live([](const screen::Room&, std::uint64_t) { return std::string("region\n"); }, std::chrono::milliseconds(0));
@@ -199,6 +222,13 @@ UTest Screen__AWaitEndsWithTheNextOutput{"Screen.AWaitEndsWithTheNextOutput", []
     const auto ended = out();
     std::this_thread::sleep_for(std::chrono::milliseconds(250));
     expect(eq(out(), ended));
+    screen::release();
+}};
+
+UTest Screen__AWaitSaysHowLongItsCauseHasLasted{"Screen.AWaitSaysHowLongItsCauseHasLasted", [] {
+    begin(kPerson);
+    screen::status("waiting for example.org", std::chrono::steady_clock::now() - std::chrono::seconds(7));
+    expect(eventually([] { return out().contains("waiting for example.org  7 s"); })) << out();
     screen::release();
 }};
 

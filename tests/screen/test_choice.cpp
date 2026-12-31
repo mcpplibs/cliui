@@ -74,6 +74,17 @@ UTest Choice__TheCursorIsMovedByKeys{"Choice.TheCursorIsMovedByKeys", [] {
     expect(chosen(versions(40, 20), {{Key::Home}, {Key::PageUp}, enter}) == std::optional<std::size_t>(0));
 }};
 
+// A phone's keyboard has digits, and may have no arrows.
+UTest Choice__ANumberChooses{"Choice.ANumberChooses", [] {
+    const keys::Press enter{Key::Enter};
+    expect(chosen(versions(5), {letter(U'3')}) == std::optional<std::size_t>(2)) << "no other number begins with it";
+    expect(chosen(versions(40), {letter(U'1'), letter(U'2')}) == std::optional<std::size_t>(11));
+    expect(chosen(versions(40), {letter(U'1'), enter}) == std::optional<std::size_t>(0)) << "1, and none of 10 to 19";
+    expect(chosen(versions(40), {letter(U'5')}) == std::optional<std::size_t>(4));
+    expect(chosen(versions(5), {letter(U'9'), letter(U'0'), letter(U'2')}) == std::optional<std::size_t>(1)) << "a number no option has is no answer";
+    expect(chosen(versions(40), {letter(U'1'), {Key::Down}, letter(U'2'), enter}) == std::optional<std::size_t>(1)) << "another key ends a number";
+}};
+
 UTest Choice__NothingIsChosenByLeaving{"Choice.NothingIsChosenByLeaving", [] {
     for (const auto& leave : {keys::Press{Key::Escape}, keys::Press{Key::Interrupt}, letter(U'q')})
         expect(!chosen(versions(5), {{Key::Down}, leave, {Key::Enter}}));
@@ -85,7 +96,7 @@ UTest Choice__TheRowsAreGoneAfterwards{"Choice.TheRowsAreGoneAfterwards", [] {
     begin({.keys = {{Key::Down}, {Key::Enter}}});
     expect(choose(versions(3)) == std::optional<std::size_t>(1));
     const auto out = seen().out;
-    expect(out.contains(" ⠕  2.0.0")) << out;
+    expect(out.contains(" ⠕  2  2.0.0")) << out;
     expect(out.ends_with("\r\x1b[J")) << out;
     expect(eq(seen().err, std::string()));
     screen::release();
@@ -95,9 +106,9 @@ UTest Choice__TheRowsOfAChoice{"Choice.TheRowsOfAChoice", [] {
     expect(eq(draw(versions(3, 1), kRoom),
               std::string("    which version of node?\n"
                           "\n"
-                          "    3.0.0\n"
-                          " ⠕  2.0.0  current\n"
-                          "    1.0.0\n"
+                          "    1  3.0.0\n"
+                          " ⠕  2  2.0.0  current\n"
+                          "    3  1.0.0\n"
                           "\n"
                           "    Enter chooses, Esc leaves\n")));
 }};
@@ -113,12 +124,12 @@ UTest Choice__AWindowOfRows{"Choice.AWindowOfRows", [] {
     };
     const auto first = rows(0), middle = rows(50), last = rows(99);
     expect(eq(first.size(), std::size_t{10})) << "nine lines, and the end of the last";
-    expect(eq(first[2], std::string(" ⠕  100.0.0  current")));
-    expect(eq(first[6], std::string("    96.0.0")));
+    expect(eq(first[2], std::string(" ⠕    1  100.0.0  current")));
+    expect(eq(first[6], std::string("      5  96.0.0")));
     expect(eq(first[8], std::string("    1/100   Enter chooses, Esc leaves")));
-    expect(eq(middle[4], std::string(" ⠕  50.0.0")));
+    expect(eq(middle[4], std::string(" ⠕   51  50.0.0")));
     expect(eq(middle.size(), first.size()));
-    expect(eq(last[6], std::string(" ⠕  1.0.0")));
+    expect(eq(last[6], std::string(" ⠕  100  1.0.0")));
     expect(eq(last[8], std::string("    100/100   Enter chooses, Esc leaves")));
 }};
 

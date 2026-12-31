@@ -115,7 +115,8 @@ UTest ProgressOutput__TheRegionFitsTheWindow{"ProgressOutput.TheRegionFitsTheWin
             for (const std::string_view name : {"chomp", "stack", "ions", "bar", "plain"}) {
                 const screen::Room room{.width = width, .height = height, .terminal = true, .icons = set};
                 const auto drawn = ui::draw(work, room, picture(work, room, name), 7);
-                expect(le(std::ranges::count(drawn, '\n'), std::max(height - 1, 2))) << width << "x" << height << " " << name << "\n" << drawn;
+                // With the blank row above it no more than half of the window, where that holds an item at all.
+                expect(le(std::ranges::count(drawn, '\n') + 1, std::max(height / 2, 4))) << width << "x" << height << " " << name << "\n" << drawn;
                 for (const auto part : std::views::split(drawn, '\n'))
                     expect(le(prose::columns(std::string_view(part)), width)) << width << "x" << height << " " << name << ": " << std::string_view(part);
                 if (width >= 40) expect(drawn.contains("7 of 90")) << drawn;
@@ -134,6 +135,18 @@ UTest ProgressOutput__ARowKeepsItsColumns{"ProgressOutput.ARowKeepsItsColumns", 
     expect(half.contains("50%")) << half;
     expect(eq(half.find("50%") + 3, full.find("100%") + 4)) << "a number grows to the left:\n" << half << "\n" << full;
     expect(eq(fetched.find("38.1 MB") + 7, half.find("50%") + 3)) << "the size stands where the percentage did:\n" << half << "\n" << fetched;
+}};
+
+// A source that gives nothing is named with the time it has had, until something comes.
+UTest ProgressOutput__AWaitForASourceSaysHowLong{"ProgressOutput.AWaitForASourceSaysHowLong", [] {
+    const auto row = [&](int seconds, double have) {
+        return ui::draw({.items = {{.name = "xim:one@1.0", .state = State::Fetching, .total = 40e6, .have = have, .doing = "github.com",
+                                    .since = std::chrono::steady_clock::now() - std::chrono::seconds(seconds)}, {.name = "xim:two@1.0"}}, .words = english()},
+                        {.width = 100, .height = 24, .terminal = true}, {}, 0);
+    };
+    expect(row(5, 0).contains("connecting to github.com  5 s")) << row(5, 0);
+    expect(!row(1, 0).contains("github.com  ")) << row(1, 0);
+    expect(!row(5, 1e7).contains("github.com")) << row(5, 1e7);
 }};
 
 // The share that is fetched, which the picture is, never goes back.
