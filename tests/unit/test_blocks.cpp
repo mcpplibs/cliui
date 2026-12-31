@@ -114,6 +114,17 @@ UTest UiBlocks__ACommandStaysOnOneRow{"UiBlocks.ACommandStaysOnOneRow", [] {
     }
 }};
 
+// One that the window holds, and not from the text column on, begins further out; one longer than the window is whole.
+UTest UiBlocks__ACommandThatFitsTheWindowStaysInIt{"UiBlocks.ACommandThatFitsTheWindowStaysInIt", [] {
+    const std::vector<Command> ways{{"tool --agent-skill-doc", "how it is used"}, {"tool list", "all"}};
+    for (const auto& [width, row] : {std::pair<int, std::string>{26, "    tool --agent-skill-doc"}, {24, "  tool --agent-skill-doc"},
+                                     {22, "tool --agent-skill-doc"}, {20, "    tool --agent-skill-doc"}}) {
+        const auto rows = lines(ui::draw(std::span<const Command>(ways), window(width)));
+        expect(eq(rows.front(), row)) << width;
+        expect(std::ranges::contains(rows, std::string("    tool list"))) << width;
+    }
+}};
+
 // Only a description is shortened, it says so, and every identifier is whole.
 UTest UiBlocks__OnlyADescriptionIsShortened{"UiBlocks.OnlyADescriptionIsShortened", [] {
     for (const int width : kWidths) {

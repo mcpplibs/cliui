@@ -106,7 +106,7 @@ struct Message {
 // Commands in one column (`Overflow::Reach`) and their purposes in another, where a long one goes on beneath itself; or
 // each purpose under its command, where the window has no room for a second column. A command is never broken.
 // `Mark::Next` puts its icon before each; in a compact window nothing stands on a command's line but the command, which a
-// finger held on it then takes whole.
+// finger held on it then takes whole, and one longer than the rest of the row from the text column on begins before that.
 [[nodiscard]] std::string draw(std::span<const Command> commands, const Room& room, Mark mark = Mark::Next);
 
 // The icon of `mark` with what brings the text to its column; spaces for none.
@@ -376,7 +376,12 @@ std::string draw(std::span<const Command> list, const Room& room, Mark mark) {
         std::string out;
         for (const auto& [command, purpose] : list) {
             if (command.empty()) { out += line(lead(Mark::None, room), prose::read(purpose), room); continue; }
-            out += row_({{std::string(static_cast<std::size_t>(text_column(room)), ' ')}, {command, Role::Accent}}, room);
+            // One that fits the window and not the rest of it from the text on begins further out.
+            const Text whole{{command, Role::Accent}};
+            const int left = room.width - prose::columns(whole);
+            auto text = spaces_(left < 0 ? text_column(room) : std::min(left, text_column(room)));
+            text.append_range(whole);
+            out += row_(std::move(text), room);
             if (!purpose.empty()) out += line(lead(Mark::None, room), {{std::string(kGap, ' ')}, {purpose, Role::Muted}}, room, kGap);
         }
         return out;
