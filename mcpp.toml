@@ -1,7 +1,7 @@
 [package]
 namespace   = "mcpplibs"
 name        = "cliui"
-version     = "0.3.0"
+version     = "0.3.1"
 description = "What a command-line program shows a person or an agent: blocks, help pages, progress, in two forms"
 license     = "Apache-2.0"
 authors     = ["mcpplibs"]
